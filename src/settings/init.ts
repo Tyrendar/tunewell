@@ -1,0 +1,97 @@
+import { invoke } from "@tauri-apps/api/core";
+import { toast } from "../lib/toasts";
+import { player } from "../player/usePlayer";
+import * as Q from "../queue/queue";
+import { connectPersistence, parseSaved, restorePlayback } from "../queue/persistence";
+import { connectPrefetch } from "../queue/prefetch";
+import { connectRecovery } from "../queue/recovery";
+import { queue } from "../queue/useQueue";
+import { settingsStore, type Settings } from "./settingsStore";
+import { applyStartupSettings, rememberQueueModes } from "./startup";
+import { applyTheme } from "./theme";
+
+/** Puts back the queue and position from the last run (shown, not loaded). */
+async function restoreLastSession() {
+  try {
+    const saved = parseSaved(await invoke("state_get", { key: "playback" }));
+    if (saved) restorePlayback(saved, queue, player);
+  } catch (e) {
+    console.warn("Couldn't restore the last queue:", e);
+  }
+}
+
+/** Keeps playback going after failures, and saves the queue as it changes. */
+function startReliability(): () => void {
+  const stopRecovery = connectRecovery({
+    player,
+    queue: {
+      currentId: () => Q.current(queue.getState())?.uid ?? null,
+      canAutoSkip: queue.canAutoSkip,
+      skipCurrent: queue.skipCurrent,
+    },
+    notify: (message) => toast.show(message),
+  });
+  const persistence = connectPersistence(queue, player, (value) => {
+    void invoke("state_set", { key: "playback", value }).catch((e) => console.warn("Couldn't save the queue:", e));
+  });
+  // Fetch the next song ahead of time so it starts without a pause.
+  const stopPrefetch = connectPrefetch(player, queue, (track) => {
+    void invoke("player_prefetch", { track }).catch((e) => console.warn("Prefetch failed:", e));
+  });
+  // Save at once when the window is hidden or closing (position otherwise saved every few seconds).
+  const flushIfHidden = () => document.visibilityState === "hidden" && persistence.flush();
+  document.addEventListener("visibilitychange", flushIfHidden);
+  window.addEventListener("pagehide", persistence.flush);
+  return () => {
+    stopRecovery();
+    stopPrefetch();
+    persistence.stop();
+    document.removeEventListener("visibilitychange", flushIfHidden);
+    window.removeEventListener("pagehide", persistence.flush);
+  };
+}
+
+/**
+ * Startup: loads settings, restores the last queue, applies the startup settings
+ * (theme, volume, shuffle/repeat), starts saving and recovery, then asks Rust to
+ * show the window. The window is shown even if any of this fails.
+ */
+export async function initSettings(): Promise<() => void> {
+  const stops: (() => void)[] = [];
+  let settings: Settings | null = null;
+  try {
+    settings = await settingsStore.load();
+    applyTheme(settings.theme);
+  } catch (e) {
+    console.error("Couldn't load settings; using defaults:", e);
+  }
+
+  // Independent of settings: the queue comes back and is saved even if settings failed.
+  await restoreLastSession();
+  if (settings) applyStartupSettings(settings, { player, queue });
+  try {
+    stops.push(startReliability());
+  } catch (e) {
+    console.error("Couldn't start saving/recovery:", e);
+  }
+
+  if (settings) {
+    stops.push(rememberQueueModes(queue, (name, value) => void settingsStore.set(name, value as never).catch(() => {})));
+    // Theme changes in Settings apply immediately.
+    let theme = settings.theme;
+    stops.push(
+      settingsStore.subscribe(() => {
+        const next = settingsStore.get()?.theme;
+        if (next && next !== theme) applyTheme((theme = next));
+      }),
+    );
+  }
+
+  // Apply the theme's styles now (reading layout forces it), then show the window. Don't wait
+  // for animation frames: browsers pause them in hidden windows, and this window stays hidden
+  // until app_ready, so that wait would only end at Rust's 5-second safety net. The very first
+  // frame is covered by the window background Rust sets to the theme before showing it.
+  void document.documentElement.offsetHeight;
+  void invoke("app_ready").catch(() => {});
+  return () => stops.forEach((stop) => stop());
+}

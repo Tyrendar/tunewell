@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+import type { LibraryTrack } from "../library/types";
+import type { ArtistPage, DiscoverFeed, Release, SourceTrack } from "../sources/types";
+import { MIX, recommend, type RecSource } from "./engine";
+import { artistKey, buildProfile, trackKey, type TrackSignals } from "./profile";
+
+const NOW = new Date(2026, 9, 8, 12).getTime();
+const DAY = 86_400_000;
+const song = (id: string, artist: string): SourceTrack => ({
+  source: "youtube", sourceId: id, title: `Song ${id}`, artist, album: null, durationMs: 200_000, artworkUrl: null, sourceUrl: null,
+  artistRefs: [{ name: artist, id: null }],
+});
+const songs = (prefix: string, artist: string, n: number) => Array.from({ length: n }, (_, i) => song(`${prefix}${i + 1}`, artist));
+const release = (id: string, title: string, kind: string, year: string, artist = ""): Release => ({
+  id, title, kind, year, artworkUrl: null, artistRefs: artist ? [{ name: artist, id: null }] : [],
+});
+
+// A small music world: who's similar to whom, and their popular songs.
+const PAGES: Record<string, Omit<ArtistPage, "id" | "name" | "description" | "artworkUrl" | "appearsOn">> = {
+  Radiohead: {
+    popular: songs("rh", "Radiohead", 10),
+    related: [{ id: "TY", name: "Thom Yorke", artworkUrl: null }, { id: "PH", name: "Portishead", artworkUrl: null }, { id: "AFP", name: "Atoms For Peace", artworkUrl: null }],
+    albums: [release("A26", "New Album", "Album", "2026"), release("A19", "Old Album", "Album", "2019")],
+    singles: [release("S25", "Last Year Single", "Single", "2025")],
+  },
+  Portishead: { popular: songs("ph", "Portishead", 6), related: [{ id: "MA", name: "Massive Attack", artworkUrl: null }, { id: "TY", name: "Thom Yorke", artworkUrl: null }], albums: [], singles: [] },
+  "Thom Yorke": { popular: songs("ty", "Thom Yorke", 5), related: [{ id: "AFP", name: "Atoms For Peace", artworkUrl: null }, { id: "BU", name: "Burial", artworkUrl: null }], albums: [], singles: [] },
+  "Atoms For Peace": { popular: songs("af", "Atoms For Peace", 5), related: [{ id: "BU", name: "Burial", artworkUrl: null }, { id: "FT", name: "Four Tet", artworkUrl: null }], albums: [], singles: [] },
+  "Massive Attack": { popular: songs("ma", "Massive Attack", 5), related: [{ id: "BU", name: "Burial", artworkUrl: null }], albums: [], singles: [] },
+  Burial: { popular: songs("bu", "Burial", 3), related: [], albums: [], singles: [] },
+  "Four Tet": { popular: songs("ft", "Four Tet", 3), related: [], albums: [], singles: [] },
+};
+const BY_ID: Record<string, string> = { TY: "Thom Yorke", PH: "Portishead", AFP: "Atoms For Peace", MA: "Massive Attack", BU: "Burial", FT: "Four Tet" };
+
+function world(options: { failArtists?: string[]; offline?: boolean } = {}) {
+  const calls: string[] = [];
+  const source: RecSource = {
+    async artist(ref) {
+      const name = ref.id ? BY_ID[ref.id] : ref.name;
+      calls.push(`artist ${name}`);
+      if (options.offline || options.failArtists?.includes(name)) throw new Error("network");
+      return { id: ref.id ?? name, name, description: null, artworkUrl: null, appearsOn: [], ...PAGES[name] };
+    },
+    async similar(t) {
+      calls.push(`similar ${t.sourceId}`);
+      if (options.offline) throw new Error("network");
+      return [song("rh9", "Radiohead"), ...songs("ty", "Thom Yorke", 2), song("x1", "Unknown Artist"), song("an9", "Annoying Band")];
+    },
+    async discover(): Promise<DiscoverFeed> {
+      calls.push("discover");
+      if (options.offline) throw new Error("network");
+      return {
+        newReleases: [release("N1", "Fresh Album", "Album", "2026", "Someone New"), release("N2", "Radiohead Single", "Single", "2026", "Radiohead"), release("N3", "Annoying Single", "Single", "2026", "Annoying Band"),
+          release("A26", "New Album", "Album", "2026", "Radiohead")], // also on the artist's page: listed once
+        trending: [song("tr1", "Trendy Person"), song("an1", "Annoying Band")],
+        topSongs: [song("top1", "Chart Topper")],
+      };
+    },
+  };
+  return { source, calls };
+}
+
+const sig = (t: SourceTrack, patch: Partial<TrackSignals>): TrackSignals => ({
+  track: { source: t.source, sourceId: t.sourceId, title: t.title, artistName: t.artist, lastPlayedAt: NOW - DAY } as LibraryTrack,
+  plays: 0, totalPlays: 0, completedPlays: 0, avgCompletion: 0.9, recentPlays: 0, skips: 0, lastSkippedAt: null,
+  favorite: false, playlistAdds: 0, importedAdds: 0, ...patch,
+});
+
+const PROFILE = buildProfile([
+  { ...sig(song("rh1", "Radiohead"), { plays: 30, totalPlays: 30, recentPlays: 10 }), track: { ...sig(song("rh1", "Radiohead"), {}).track, lastPlayedAt: NOW - 3_600_000 } }, // played constantly, and just now
+  sig(song("rh2", "Radiohead"), { plays: 6, totalPlays: 6, favorite: true }),
+  { ...sig(song("rh3", "Radiohead"), { plays: 5, totalPlays: 5, favorite: true }), track: { ...sig(song("rh3", "Radiohead"), {}).track, lastPlayedAt: NOW - 45 * DAY } },
+  sig(song("ph1", "Portishead"), { plays: 4, totalPlays: 4 }),
+  sig(song("an1", "Annoying Band"), { skips: 4 }),
+  sig(song("an2", "Annoying Band"), { plays: 1, totalPlays: 1, skips: 3 }),
+]);
+const familiar = new Set(["radiohead", "portishead"]);
+const adjacent = new Set(["thom yorke", "atoms for peace", "massive attack"]);
+const poolOf = (t: SourceTrack) => {
+  const a = artistKey(t.artist ?? "");
+  return familiar.has(a) ? "familiar" : adjacent.has(a) ? "adjacent" : "explore";
+};
+const fixed = () => 0.5;
+
+describe("recommendations", () => {
+  it("Recommended for you mixes about 70% familiar, 20% adjacent, 10% exploration", async () => {
+    const recs = await recommend(PROFILE, world().source, {}, NOW, fixed);
+    expect(recs.recommended).toHaveLength(MIX.familiar + MIX.adjacent + MIX.explore);
+    const counts = { familiar: 0, adjacent: 0, explore: 0 };
+    recs.recommended.forEach((t) => counts[poolOf(t)]++);
+    // A listener with only two artists: familiar is still the majority, and every pool appears.
+    expect(counts.familiar).toBeGreaterThan(counts.adjacent + counts.explore);
+    expect(counts.adjacent).toBeGreaterThanOrEqual(3);
+    expect(counts.explore).toBeGreaterThanOrEqual(1);
+  });
+
+  it("with a realistically sized library the mix is exactly 14 familiar, 4 adjacent, 2 exploration", async () => {
+    // Seven artists the person listens to, each with similar artists, each of those with their own.
+    const name = (k: string) => `Artist ${k}`;
+    const page = (k: string, related: string[]): ArtistPage => ({
+      id: k, name: name(k), description: null, artworkUrl: null, appearsOn: [], albums: [], singles: [],
+      popular: songs(`${k}-`, name(k), 10),
+      related: related.map((r) => ({ id: r, name: name(r), artworkUrl: null })),
+    });
+    const mine = ["m1", "m2", "m3", "m4", "m5", "m6", "m7"];
+    const pages = new Map<string, ArtistPage>();
+    mine.forEach((m, i) => pages.set(name(m), page(m, [`s${i}`, `s${(i + 1) % 7}`])));
+    for (let i = 0; i < 7; i++) pages.set(name(`s${i}`), page(`s${i}`, [`e${i}`, `e${(i + 3) % 7}`]));
+    for (let i = 0; i < 7; i++) pages.set(name(`e${i}`), page(`e${i}`, []));
+    const source: RecSource = {
+      artist: async (ref) => pages.get(ref.id ? name(ref.id) : ref.name)!,
+      similar: async () => [],
+      discover: async () => ({ newReleases: [], trending: [], topSongs: [] }),
+    };
+    const profile = buildProfile(mine.map((m, i) => sig(song(`${m}-1`, name(m)), { plays: 10 - i, totalPlays: 10 - i })));
+    const recs = await recommend(profile, source, {}, NOW, fixed);
+    const pool = (t: SourceTrack) => (t.artist!.includes(" m") ? "familiar" : t.artist!.includes(" s") ? "adjacent" : "explore");
+    const counts = { familiar: 0, adjacent: 0, explore: 0 };
+    recs.recommended.forEach((t) => counts[pool(t)]++);
+    expect(counts).toEqual({ familiar: 14, adjacent: 4, explore: 2 });
+  });
+
+  it("never recommends disliked artists, skipped songs, or songs already played constantly", async () => {
+    const recs = await recommend(PROFILE, world().source, {}, NOW, fixed);
+    const all = [...recs.recommended, ...recs.discover, ...(recs.becauseYouListen?.tracks ?? []), ...(recs.moreLikeThis?.tracks ?? [])];
+    expect(all.some((t) => t.artist === "Annoying Band")).toBe(false);
+    expect(all.some((t) => t.sourceId === "rh1")).toBe(false);
+    expect(recs.newReleases.trending.some((t) => t.artist === "Annoying Band")).toBe(false);
+    expect(recs.newReleases.singles.some((r) => r.artist === "Annoying Band")).toBe(false);
+  });
+
+  it("few songs per artist (more only to fill the familiar share), and a song appears in one section at most", async () => {
+    const recs = await recommend(PROFILE, world().source, {}, NOW, fixed);
+    const max = (tracks: SourceTrack[]) => {
+      const per = new Map<string, number>();
+      tracks.forEach((t) => per.set(t.artist!, (per.get(t.artist!) ?? 0) + 1));
+      return Math.max(0, ...per.values());
+    };
+    expect(max(recs.recommended)).toBeLessThanOrEqual(Math.ceil(MIX.familiar / 2)); // two familiar artists here
+    expect(max(recs.recommended.filter((t) => poolOf(t) !== "familiar"))).toBeLessThanOrEqual(2);
+    expect(max(recs.becauseYouListen!.tracks)).toBeLessThanOrEqual(2);
+    expect(max(recs.moreLikeThis!.tracks)).toBeLessThanOrEqual(2);
+    const keys = [...recs.recommended, ...(recs.becauseYouListen?.tracks ?? []), ...(recs.moreLikeThis?.tracks ?? []), ...recs.discover].map(trackKey);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("Because you listen to X: songs related to X, none by X", async () => {
+    const recs = await recommend(PROFILE, world().source, {}, NOW, fixed);
+    const b = recs.becauseYouListen!;
+    expect(["Radiohead", "Portishead"]).toContain(b.artist);
+    expect(b.tracks.length).toBeGreaterThan(0);
+    expect(b.tracks.some((t) => t.artist === b.artist)).toBe(false);
+  });
+
+  it("More like this: from the radio of the most recently played song", async () => {
+    const { source, calls } = world();
+    const recs = await recommend(PROFILE, source, {}, NOW, fixed);
+    expect(recs.moreLikeThis?.seed.sourceId).toBe("rh1"); // played most recently (and most)
+    expect(calls).toContain("similar rh1");
+    expect(recs.moreLikeThis!.tracks.length).toBeGreaterThan(0);
+  });
+
+  it("Discover is exploration only, one song per artist", async () => {
+    const recs = await recommend(PROFILE, world().source, {}, NOW, fixed);
+    expect(recs.discover.length).toBeGreaterThan(0);
+    expect(recs.discover.every((t) => poolOf(t) === "explore")).toBe(true);
+    expect(new Set(recs.discover.map((t) => t.artist)).size).toBe(recs.discover.length);
+  });
+
+  it("Rediscover: loved songs not played for a while (from your own listening only)", async () => {
+    const recs = await recommend(PROFILE, world().source, {}, NOW, fixed);
+    expect(recs.rediscover.map((t) => t.sourceId)).toEqual(["rh3"]);
+  });
+
+  it("new releases: your artists' recent ones newest first; singles and albums apart; your artists first", async () => {
+    const recs = await recommend(PROFILE, world().source, {}, NOW, fixed);
+    expect(recs.newReleases.fromYourArtists.map((r) => r.title)).toEqual(["New Album", "Last Year Single"]); // not the 2019 one
+    expect(recs.newReleases.albums.map((r) => r.title)).toEqual(["Fresh Album"]); // "New Album" is already under your artists
+    expect(recs.newReleases.singles.map((r) => r.title)).toEqual(["Radiohead Single"]);
+  });
+
+  it("doesn't keep recommending the same songs: shown often without a play, they're dropped", async () => {
+    const first = await recommend(PROFILE, world().source, {}, NOW, fixed);
+    let shown = first.shown;
+    let latest = first;
+    for (let day = 1; day <= 3; day++) {
+      latest = await recommend(PROFILE, world().source, shown, NOW + day * DAY, fixed);
+      shown = latest.shown;
+    }
+    const firstKeys = new Set(first.recommended.map(trackKey));
+    const repeated = latest.recommended.filter((t) => firstKeys.has(trackKey(t)));
+    expect(repeated.length).toBeLessThan(first.recommended.length / 2);
+  });
+
+  it("a song played after being recommended isn't held against it", async () => {
+    const first = await recommend(PROFILE, world().source, {}, NOW, fixed);
+    const picked = first.recommended.find((t) => poolOf(t) === "familiar" && !PROFILE.byKey.has(trackKey(t)))!;
+    const played = buildProfile([
+      ...PROFILE.tracks.map((t) => t.signals),
+      { ...sig(picked, { plays: 1, totalPlays: 1 }), track: { ...sig(picked, {}).track, lastPlayedAt: NOW + DAY } },
+    ]);
+    const shownThreeTimes = { ...first.shown, [trackKey(picked)]: [NOW - 3, NOW - 2, NOW - 1] };
+    const next = await recommend(played, world().source, shownThreeTimes, NOW + 2 * DAY, fixed);
+    expect(next.recommended.map(trackKey)).toContain(trackKey(picked));
+  });
+
+  it("a failed request leaves its part empty; only when everything fails is it an error", async () => {
+    const recs = await recommend(PROFILE, world({ failArtists: ["Portishead"] }).source, {}, NOW, fixed);
+    expect(recs.recommended.length).toBeGreaterThan(10);
+    await expect(recommend(PROFILE, world({ offline: true }).source, {}, NOW, fixed)).rejects.toThrow(/Couldn't reach/);
+  });
+
+  it("with no listening yet: no personal sections, but new releases and trending still come", async () => {
+    const recs = await recommend(buildProfile([]), world().source, {}, NOW, fixed);
+    expect([recs.becauseYouListen, recs.moreLikeThis, recs.rediscover]).toEqual([null, null, []]);
+    expect(recs.newReleases.trending.length).toBeGreaterThan(0);
+  });
+});

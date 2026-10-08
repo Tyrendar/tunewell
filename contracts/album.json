@@ -1,0 +1,31 @@
+{
+  "id": "MPREb_okcomputer",
+  "title": "OK Computer",
+  "kind": "Album",
+  "year": "1997",
+  "artistRefs": [
+    {
+      "name": "Radiohead",
+      "id": "UCq19-LqvG35A-30oyAiPiqA"
+    }
+  ],
+  "artworkUrl": null,
+  "tracks": [
+    {
+      "source": "youtube",
+      "sourceId": "airbag00001",
+      "title": "Airbag",
+      "artist": "Radiohead",
+      "artistRefs": [
+        {
+          "name": "Radiohead",
+          "id": "UCq19-LqvG35A-30oyAiPiqA"
+        }
+      ],
+      "album": "OK Computer",
+      "durationMs": 240000,
+      "artworkUrl": "https://lh3.example/airbag00001=w120-h120",
+      "sourceUrl": "https://music.youtube.com/watch?v=airbag00001"
+    }
+  ]
+}

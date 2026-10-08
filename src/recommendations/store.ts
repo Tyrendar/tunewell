@@ -1,0 +1,123 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useSyncExternalStore } from "react";
+import { artistApi } from "../artists/artistStore";
+import { errorMessage } from "../lib/errors";
+import { toSourceError } from "../sources/tauriSource";
+import type { DiscoverFeed, SourceTrack } from "../sources/types";
+import { recommend, type RecSource, type Recommendations } from "./engine";
+import { buildProfile, type TrackSignals } from "./profile";
+
+/** Recommendations are rebuilt in the background when older than this. */
+export const REFRESH_AFTER_MS = 12 * 60 * 60 * 1000;
+
+export interface RecommendationsDeps {
+  loadSaved(): Promise<unknown>;
+  save(recs: Recommendations): Promise<void>;
+  signals(): Promise<TrackSignals[]>;
+  source: RecSource;
+  now?: () => number;
+}
+
+export interface RecommendationsState {
+  recs: Recommendations | null;
+  /** First load (nothing to show yet). */
+  loading: boolean;
+  /** A new set is being made in the background (the current one stays on screen). */
+  updating: boolean;
+  error: string | null;
+}
+
+/** Saved recommendations, if they look right (anything else is ignored and rebuilt). */
+export function parseSaved(value: unknown): Recommendations | null {
+  const v = value as Partial<Recommendations> | null;
+  if (!v || typeof v.generatedAt !== "number" || !Array.isArray(v.recommended) || !v.newReleases || typeof v.shown !== "object") return null;
+  return v as Recommendations;
+}
+
+export function createRecommendationsStore(deps: RecommendationsDeps) {
+  const now = deps.now ?? Date.now;
+  let state: RecommendationsState = { recs: null, loading: false, updating: false, error: null };
+  let loaded = false;
+  const listeners = new Set<() => void>();
+  const set = (patch: Partial<RecommendationsState>) => {
+    state = { ...state, ...patch };
+    listeners.forEach((l) => l());
+  };
+
+  async function refresh() {
+    if (state.updating) return;
+    set({ updating: true, error: null });
+    try {
+      const profile = buildProfile(await deps.signals());
+      const recs = await recommend(profile, deps.source, state.recs?.shown ?? {}, now());
+      set({ recs });
+      await deps.save(recs).catch((e) => console.warn("Couldn't save recommendations:", e));
+    } catch (e) {
+      set({ error: errorMessage(e) }); // the previous set stays on screen
+    } finally {
+      set({ updating: false, loading: false });
+    }
+  }
+
+  return {
+    getState: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    /** Shows the saved set at once; rebuilds it in the background if missing or old. */
+    async load() {
+      if (loaded) return;
+      loaded = true;
+      set({ loading: true });
+      let saved: Recommendations | null = null;
+      try {
+        saved = parseSaved(await deps.loadSaved());
+      } catch {
+        // Unreadable: rebuilt below.
+      }
+      set({ recs: saved, loading: !saved });
+      if (!saved || now() - saved.generatedAt > REFRESH_AFTER_MS) await refresh();
+    },
+    refresh,
+  };
+}
+
+export type RecommendationsStore = ReturnType<typeof createRecommendationsStore>;
+
+const call = async <T,>(command: string, args: Record<string, unknown> = {}) => {
+  try {
+    return await invoke<T>(command, args);
+  } catch (e) {
+    throw toSourceError(e);
+  }
+};
+
+/** Artist ids found by name, remembered for the session. */
+const artistIds = new Map<string, string>();
+
+export const tauriRecSource: RecSource = {
+  async artist(ref) {
+    let id = ref.id ?? artistIds.get(ref.name.toLowerCase()) ?? null;
+    if (!id) {
+      id = (await artistApi.find(ref.name)).id;
+      artistIds.set(ref.name.toLowerCase(), id);
+    }
+    return artistApi.get(id);
+  },
+  similar: (track: SourceTrack) => call<SourceTrack[]>("source_similar_tracks", { sourceId: track.sourceId }),
+  discover: () => call<DiscoverFeed>("source_discover"),
+};
+
+export const recommendationsStore = createRecommendationsStore({
+  loadSaved: () => invoke("state_get", { key: "recommendations" }),
+  save: (recs) => invoke("state_set", { key: "recommendations", value: recs }),
+  signals: () => invoke<TrackSignals[]>("recommendation_signals"),
+  source: tauriRecSource,
+});
+
+export function useRecommendations() {
+  return useSyncExternalStore(recommendationsStore.subscribe, recommendationsStore.getState);
+}

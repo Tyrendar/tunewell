@@ -1,0 +1,87 @@
+{
+  "id": "UCq19-LqvG35A-30oyAiPiqA",
+  "name": "Radiohead",
+  "description": "English rock band formed in 1985.",
+  "artworkUrl": "https://lh3.example/rh=w540-h225",
+  "popular": [
+    {
+      "source": "youtube",
+      "sourceId": "kpkpkpkpkp1",
+      "title": "Karma Police",
+      "artist": "Radiohead",
+      "artistRefs": [
+        {
+          "name": "Radiohead",
+          "id": "UCq19-LqvG35A-30oyAiPiqA"
+        }
+      ],
+      "album": "OK Computer",
+      "durationMs": 240000,
+      "artworkUrl": "https://lh3.example/kpkpkpkpkp1=w120-h120",
+      "sourceUrl": "https://music.youtube.com/watch?v=kpkpkpkpkp1"
+    },
+    {
+      "source": "youtube",
+      "sourceId": "crcrcrcrcr1",
+      "title": "Creep",
+      "artist": "Radiohead",
+      "artistRefs": [
+        {
+          "name": "Radiohead",
+          "id": "UCq19-LqvG35A-30oyAiPiqA"
+        }
+      ],
+      "album": "Pablo Honey",
+      "durationMs": 240000,
+      "artworkUrl": "https://lh3.example/crcrcrcrcr1=w120-h120",
+      "sourceUrl": "https://music.youtube.com/watch?v=crcrcrcrcr1"
+    }
+  ],
+  "albums": [
+    {
+      "id": "MPREb_okcomputer",
+      "title": "OK Computer",
+      "kind": "Album",
+      "year": "1997",
+      "artworkUrl": "https://lh3.example/okc=w226-h226"
+    }
+  ],
+  "singles": [
+    {
+      "id": "MPREb_lift",
+      "title": "Lift",
+      "kind": "Single",
+      "year": "2017",
+      "artworkUrl": null
+    }
+  ],
+  "appearsOn": [
+    {
+      "source": "youtube",
+      "sourceId": "collab00001",
+      "title": "Daydreaming Remix",
+      "artist": "Someone Else, Radiohead",
+      "artistRefs": [
+        {
+          "name": "Someone Else",
+          "id": "UCsomeoneElseSomeone0001"
+        },
+        {
+          "name": "Radiohead",
+          "id": "UCq19-LqvG35A-30oyAiPiqA"
+        }
+      ],
+      "album": null,
+      "durationMs": 240000,
+      "artworkUrl": "https://lh3.example/collab00001=w120-h120",
+      "sourceUrl": "https://music.youtube.com/watch?v=collab00001"
+    }
+  ],
+  "related": [
+    {
+      "id": "UCtHomYorkeThomYorke0001",
+      "name": "Thom Yorke",
+      "artworkUrl": "https://lh3.example/thom=w226-h226"
+    }
+  ]
+}

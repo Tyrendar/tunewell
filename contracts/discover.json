@@ -1,0 +1,66 @@
+{
+  "newReleases": [
+    {
+      "id": "MPREb_newalbum",
+      "title": "New Album",
+      "kind": "Album",
+      "year": null,
+      "artworkUrl": null,
+      "artistRefs": [
+        {
+          "name": "Radiohead",
+          "id": "UCq19-LqvG35A-30oyAiPiqA"
+        }
+      ]
+    },
+    {
+      "id": "MPREb_newsingle",
+      "title": "New Single",
+      "kind": "Single",
+      "year": null,
+      "artworkUrl": null,
+      "artistRefs": [
+        {
+          "name": "Someone",
+          "id": null
+        }
+      ]
+    }
+  ],
+  "trending": [
+    {
+      "source": "youtube",
+      "sourceId": "trendtrend1",
+      "title": "Trending Song",
+      "artist": "Someone",
+      "artistRefs": [
+        {
+          "name": "Someone",
+          "id": null
+        }
+      ],
+      "album": null,
+      "durationMs": 240000,
+      "artworkUrl": "https://lh3.example/trendtrend1=w120-h120",
+      "sourceUrl": "https://music.youtube.com/watch?v=trendtrend1"
+    }
+  ],
+  "topSongs": [
+    {
+      "source": "youtube",
+      "sourceId": "toptoptopt1",
+      "title": "Top Song",
+      "artist": "Big Star",
+      "artistRefs": [
+        {
+          "name": "Big Star",
+          "id": "UCbigStarBigStarBigStar1"
+        }
+      ],
+      "album": null,
+      "durationMs": 240000,
+      "artworkUrl": "https://lh3.example/toptoptopt1=w120-h120",
+      "sourceUrl": "https://music.youtube.com/watch?v=toptoptopt1"
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+import { useEffect, useRef, useState, type ComponentType } from "react";
+import { PlayerBar } from "./components/layout/PlayerBar";
+import { QueuePanel } from "./components/queue/QueuePanel";
+import { AddToPlaylistDialog } from "./components/playlists/AddToPlaylistDialog";
+import { SongInfoDialog } from "./components/tracks/SongInfoDialog";
+import { Toasts } from "./components/ui/Toasts";
+import { Sidebar } from "./components/layout/Sidebar";
+import "./library/useLibrary"; // starts recording plays into the library
+import { favoritesStore } from "./favorites/useFavorites";
+import { initSettings } from "./settings/init";
+import { startSystemIntegration } from "./system";
+import { startLogging } from "./system/logging";
+import { NavigationContext, type CollectionRef, type NavigateTarget, type ViewId, type ViewProps } from "./navigation";
+import type { ArtistRef } from "./sources/types";
+import { FavoritesView } from "./views/FavoritesView";
+import { HistoryView } from "./views/HistoryView";
+import { HomeView } from "./views/HomeView";
+import { LibraryView } from "./views/LibraryView";
+import { ArtistView } from "./views/ArtistView";
+import { NewReleasesView } from "./views/NewReleasesView";
+import { CollectionView } from "./views/CollectionView";
+import { ImportSpotifyView } from "./views/ImportSpotifyView";
+import { ImportYouTubeView } from "./views/ImportYouTubeView";
+import { PlaylistsView } from "./views/PlaylistsView";
+import { SearchView } from "./views/SearchView";
+import { SettingsView } from "./views/SettingsView";
+import { MobileShell } from "./components/mobile/MobileShell";
+import { platform } from "./platform";
+import { connectPageHistory, pushPage } from "./platform/backHistory";
+
+interface Route {
+  view: ViewId;
+  playlistId?: number;
+  artist?: ArtistRef;
+  collection?: CollectionRef;
+}
+
+const VIEWS: Record<ViewId, ComponentType<ViewProps>> = {
+  home: HomeView,
+  search: SearchView,
+  library: LibraryView,
+  artist: ArtistView,
+  new: NewReleasesView,
+  collection: CollectionView,
+  import: ImportSpotifyView,
+  "import-youtube": ImportYouTubeView,
+  favorites: FavoritesView,
+  playlists: PlaylistsView,
+  history: HistoryView,
+  settings: SettingsView,
+};
+
+/**
+ * App shell: sidebar | scrolling main area, with the player bar pinned below.
+ * The PlayerBar sits outside the view switch, so changing views never
+ * unmounts it or interrupts playback.
+ */
+export default function App() {
+  const [route, setRoute] = useState<Route>({ view: "home" });
+  const view = route.view;
+  const [queueOpen, setQueueOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const View = VIEWS[view];
+
+  // Hearts appear everywhere, so favorites load at startup.
+  useEffect(() => {
+    void favoritesStore.load();
+  }, []);
+
+  // UI errors and warnings go to the log files too.
+  useEffect(() => startLogging(), []);
+
+  // Media keys, Windows media controls, title, notifications, shortcuts, tray.
+  useEffect(() => startSystemIntegration(), []);
+
+  // Settings (theme, volume, shuffle/repeat); then the window is shown.
+  useEffect(() => {
+    let stop = () => {};
+    let cancelled = false;
+    void initSettings().then((s) => (cancelled ? s() : (stop = s)));
+    return () => {
+      cancelled = true;
+      stop();
+    };
+  }, []);
+
+  // Android's back button returns to earlier pages.
+  useEffect(() => connectPageHistory<{ route: Route }>({ route: { view: "home" } }, (s) => setRoute(s.route)), []);
+
+  const navigate = (next: ViewId, target?: NavigateTarget) => {
+    const nextRoute: Route =
+      typeof target === "number"
+        ? { view: next, playlistId: target }
+        : target && "kind" in target
+          ? { view: next, collection: target }
+          : { view: next, artist: target };
+    setRoute(nextRoute);
+    pushPage({ route: nextRoute });
+    mainRef.current?.scrollTo({ top: 0 });
+  };
+
+  /** Sub-pages highlight the section they belong to: imports under Playlists, albums/playlists under Search. */
+  const section: ViewId = view === "import" || view === "import-youtube" ? "playlists" : view === "collection" ? "search" : view;
+  const page = <View onNavigate={navigate} playlistId={route.playlistId} artist={route.artist} collection={route.collection} />;
+
+  if (platform.isTouch) {
+    return (
+      <NavigationContext.Provider value={navigate}>
+        <MobileShell active={section} onNavigate={navigate} mainRef={mainRef}>
+          {page}
+        </MobileShell>
+        <AddToPlaylistDialog />
+        <SongInfoDialog />
+        <Toasts />
+      </NavigationContext.Provider>
+    );
+  }
+
+  return (
+    <NavigationContext.Provider value={navigate}>
+    <div className="grid h-full grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto]">
+      {/* The import pages belong to Playlists. */}
+      <Sidebar active={section} onNavigate={navigate} />
+      {/* Queue: a column on wide windows, floating over the content on narrow ones. */}
+      <div className="relative flex min-h-0 min-w-0">
+        <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto px-6 py-8 lg:px-10">
+          <div className="mx-auto max-w-6xl">
+            {page}
+          </div>
+        </main>
+        {queueOpen && (
+          <div className="absolute inset-y-0 right-0 z-30 shadow-2xl shadow-black/50 lg:static lg:shadow-none">
+            <QueuePanel onClose={() => setQueueOpen(false)} />
+          </div>
+        )}
+      </div>
+      <div className="col-span-2">
+        <PlayerBar queueOpen={queueOpen} onToggleQueue={() => setQueueOpen((o) => !o)} />
+      </div>
+      <AddToPlaylistDialog />
+      <SongInfoDialog />
+      <Toasts />
+    </div>
+    </NavigationContext.Provider>
+  );
+}

@@ -1,0 +1,49 @@
+[package]
+name = "tunewell"
+version = "0.1.0"
+description = "Personal desktop music player"
+edition = "2021"
+rust-version = "1.77"
+
+# Split into lib + thin main so later steps can unit-test Rust services.
+[lib]
+name = "tunewell_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+# SQLite compiled into the app ("bundled"): no system SQLite needed on Windows.
+rusqlite = { version = "0.40", features = ["bundled"] }
+# Native folder picker (Settings: cache location).
+tauri-plugin-dialog = "2"
+# Desktop notifications (song changes while the app is in the background).
+tauri-plugin-notification = "2"
+# Log files (rotated) for Rust, the music service and the UI.
+tauri-plugin-log = "2"
+log = "0.4"
+# JSON for the source-service protocol and for command results sent to the UI.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Desktop only (Windows): phones have no tray, and Android keeps a single instance itself.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# tray-icon: the system tray icon and its menu.
+tauri = { version = "2", features = ["tray-icon"] }
+# Launching the app again brings the running window back instead of starting a second copy.
+tauri-plugin-single-instance = "2"
+
+[profile.release]
+# Smaller installer; this app is not CPU-bound in Rust.
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+# SQLite is C code that cargo would otherwise build unoptimised in dev builds, making every
+# query several times slower than in the release app. Optimising just this one package
+# costs a few seconds once and keeps `npm run tauri dev` representative.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3

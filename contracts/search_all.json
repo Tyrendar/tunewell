@@ -1,0 +1,51 @@
+{
+  "songs": [
+    {
+      "source": "youtube",
+      "sourceId": "1uYWYWPc9HU",
+      "title": "Karma Police",
+      "artist": "Radiohead",
+      "artistRefs": [
+        {
+          "name": "Radiohead",
+          "id": "UCq19-LqvG35A-30oyAiPiqA"
+        }
+      ],
+      "album": "OK Computer",
+      "durationMs": 262000,
+      "artworkUrl": "https://lh3.example/large=w120-h120",
+      "sourceUrl": "https://music.youtube.com/watch?v=1uYWYWPc9HU"
+    }
+  ],
+  "artists": [
+    {
+      "id": "UCq19-LqvG35A-30oyAiPiqA",
+      "name": "Radiohead",
+      "artworkUrl": null
+    }
+  ],
+  "albums": [
+    {
+      "id": "MPREb_okcomputer",
+      "title": "OK Computer",
+      "kind": "Album",
+      "year": "1997",
+      "artworkUrl": null,
+      "artistRefs": [
+        {
+          "name": "Radiohead",
+          "id": "UCq19-LqvG35A-30oyAiPiqA"
+        }
+      ]
+    }
+  ],
+  "playlists": [
+    {
+      "id": "PLhiphopClassicsHipHop01",
+      "title": "Hip Hop Classics",
+      "author": "DJ Someone",
+      "trackCount": 120,
+      "artworkUrl": "https://i.ytimg.com/pl.jpg"
+    }
+  ]
+}

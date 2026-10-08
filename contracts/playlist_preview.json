@@ -1,0 +1,27 @@
+{
+  "id": "PLhiphopClassicsHipHop01",
+  "title": "Hip Hop Classics",
+  "author": "DJ Someone",
+  "description": "The essentials.",
+  "artworkUrl": "https://i.ytimg.com/pl.jpg",
+  "trackCount": 120,
+  "tracks": [
+    {
+      "source": "youtube",
+      "sourceId": "hhhhhhhhhh1",
+      "title": "Juicy",
+      "artist": "The Notorious B.I.G.",
+      "artistRefs": [
+        {
+          "name": "The Notorious B.I.G.",
+          "id": null
+        }
+      ],
+      "album": null,
+      "durationMs": 240000,
+      "artworkUrl": "https://lh3.example/hhhhhhhhhh1=w120-h120",
+      "sourceUrl": "https://music.youtube.com/watch?v=hhhhhhhhhh1"
+    }
+  ],
+  "truncated": true
+}

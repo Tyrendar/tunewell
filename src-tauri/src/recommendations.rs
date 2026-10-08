@@ -1,0 +1,152 @@
+//! Listening signals for recommendations: one row per song with any sign of interest.
+//! Only actual listening counts (plays, completion, skips, favorites, playlist additions);
+//! whether a song happens to be cached says nothing about liking it and isn't used.
+
+use crate::db::models::Track;
+use crate::db::tracks::{map_track, TRACK_COLUMNS, TRACK_FIELDS, TRACK_FROM};
+use crate::db::{self, DbError};
+use rusqlite::{params, Connection};
+use serde::Serialize;
+
+/// Songs returned at most (the most-listened first).
+pub const MAX_SIGNALS: i64 = 3000;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackSignals {
+    pub track: Track,
+    /// Plays recorded in history (counted listens).
+    pub plays: i64,
+    /// All-time plays, including ones from before history was kept.
+    pub total_plays: i64,
+    pub completed_plays: i64,
+    /// Average share of the song heard per play (0..1), if its length is known.
+    pub avg_completion: Option<f64>,
+    /// Plays in the last 30 days.
+    pub recent_plays: i64,
+    pub skips: i64,
+    pub last_skipped_at: Option<i64>,
+    pub favorite: bool,
+    /// Times added to playlists by hand (imports not counted here).
+    pub playlist_adds: i64,
+    /// Times included by importing a playlist (a weaker signal).
+    pub imported_adds: i64,
+}
+
+pub fn record_skip(conn: &Connection, track_id: i64, listened_ms: i64, at: i64) -> db::Result<()> {
+    if listened_ms < 0 {
+        return Err(DbError::Invalid("negative listening time"));
+    }
+    conn.execute(
+        "INSERT INTO skips (track_id, at, listened_ms) VALUES (?1, ?2, ?3)",
+        params![track_id, at, listened_ms],
+    )?;
+    Ok(())
+}
+
+pub fn signals(conn: &Connection, now: i64) -> db::Result<Vec<TrackSignals>> {
+    let sql = format!(
+        "SELECT * FROM (
+           SELECT {TRACK_FIELDS},
+             (SELECT COUNT(*) FROM play_history h WHERE h.track_id = t.id) AS plays,
+             (SELECT COUNT(*) FROM play_history h WHERE h.track_id = t.id AND h.completed_at IS NOT NULL) AS completed,
+             (SELECT AVG(MIN(1.0, h.duration_played_ms * 1.0 / t.duration_ms)) FROM play_history h
+                WHERE h.track_id = t.id AND t.duration_ms > 0) AS completion,
+             (SELECT COUNT(*) FROM play_history h WHERE h.track_id = t.id AND h.started_at >= ?1) AS recent,
+             (SELECT COUNT(*) FROM skips s WHERE s.track_id = t.id) AS skip_count,
+             (SELECT MAX(s.at) FROM skips s WHERE s.track_id = t.id) AS last_skip,
+             EXISTS (SELECT 1 FROM favorites f WHERE f.track_id = t.id) AS favorite,
+             (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.track_id = t.id AND pt.origin_id IS NULL) AS added,
+             (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.track_id = t.id AND pt.origin_id IS NOT NULL) AS imported
+           FROM {TRACK_FROM}
+         )
+         WHERE play_count > 0 OR skip_count > 0 OR favorite OR added > 0 OR imported > 0
+         ORDER BY play_count DESC, favorite DESC, added DESC
+         LIMIT ?2"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params![now - 30 * DAY_MS, MAX_SIGNALS], |row| {
+        let track = map_track(row)?;
+        let c = TRACK_COLUMNS;
+        Ok(TrackSignals {
+            total_plays: track.play_count,
+            track,
+            plays: row.get(c)?,
+            completed_plays: row.get(c + 1)?,
+            avg_completion: row.get(c + 2)?,
+            recent_plays: row.get(c + 3)?,
+            skips: row.get(c + 4)?,
+            last_skipped_at: row.get(c + 5)?,
+            favorite: row.get(c + 6)?,
+            playlist_adds: row.get(c + 7)?,
+            imported_adds: row.get(c + 8)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::models::NewTrack;
+    use crate::db::{cache, favorites, history, playlists, test_conn, tracks};
+
+    fn song(conn: &Connection, id: &str, duration_ms: i64) -> i64 {
+        tracks::upsert_track(conn, &NewTrack { source: "youtube".into(), source_id: id.into(), title: id.into(), duration_ms: Some(duration_ms), ..Default::default() })
+            .unwrap()
+            .id
+    }
+
+    #[test]
+    fn every_kind_of_listening_signal_is_counted() {
+        let conn = test_conn();
+        let now = 100 * DAY_MS;
+        let a = song(&conn, "a", 200_000);
+        for (at, heard, done) in [(now - DAY_MS, 200_000, true), (now - 40 * DAY_MS, 100_000, false)] {
+            tracks::record_play(&conn, a, at).unwrap();
+            let h = history::start(&conn, a, at).unwrap();
+            history::finish(&conn, h, done.then_some(at + heard), heard).unwrap();
+        }
+        favorites::add(&conn, a).unwrap();
+        let p = playlists::create(&conn, "Mine").unwrap();
+        playlists::add_track(&conn, p.id, a).unwrap();
+        record_skip(&conn, a, 4_000, now).unwrap();
+
+        let [s] = signals(&conn, now).unwrap().try_into().unwrap();
+        assert_eq!((s.plays, s.total_plays, s.completed_plays, s.recent_plays), (2, 2, 1, 1));
+        assert!((s.avg_completion.unwrap() - 0.75).abs() < 1e-9, "(1.0 + 0.5) / 2");
+        assert_eq!((s.skips, s.last_skipped_at, s.favorite, s.playlist_adds, s.imported_adds), (1, Some(now), true, 1, 0));
+    }
+
+    #[test]
+    fn imports_are_told_apart_from_songs_added_by_hand() {
+        let conn = test_conn();
+        let b = song(&conn, "b", 1);
+        let p = playlists::create(&conn, "Imported").unwrap();
+        playlists::replace_with_import(&conn, p.id, ("spotify", "x"), &[(b, Some("sp1"))], 1).unwrap();
+        let [s] = signals(&conn, 1).unwrap().try_into().unwrap();
+        assert_eq!((s.playlist_adds, s.imported_adds), (0, 1));
+    }
+
+    #[test]
+    fn a_cached_song_is_not_a_preference() {
+        let conn = test_conn();
+        let c = song(&conn, "cached", 1);
+        cache::put(&conn, &crate::db::models::CacheEntry {
+            track_id: c, file_path: "/x".into(), size_bytes: 1, format: None, created_at: 1, last_accessed_at: 1,
+        })
+        .unwrap();
+        assert!(signals(&conn, 1).unwrap().is_empty(), "downloaded but never listened to: no signal");
+    }
+
+    #[test]
+    fn skips_alone_are_kept_as_negative_signals_and_bad_input_refused() {
+        let conn = test_conn();
+        let d = song(&conn, "d", 1);
+        record_skip(&conn, d, 2_000, 5).unwrap();
+        let [s] = signals(&conn, 10).unwrap().try_into().unwrap();
+        assert_eq!((s.plays, s.skips), (0, 1));
+        assert!(record_skip(&conn, d, -1, 5).is_err());
+    }
+}

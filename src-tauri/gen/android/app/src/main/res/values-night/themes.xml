@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Theme.tunewell" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- The app's page colour (color-ink in index.css): shown behind the system bars and while starting. -->
+        <item name="android:windowBackground">@color/ink</item>
+    </style>
+</resources>

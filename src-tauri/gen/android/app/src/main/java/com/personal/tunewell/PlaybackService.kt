@@ -1,0 +1,75 @@
+package com.personal.tunewell
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+
+/**
+ * Plays the music, also with the app in the background or the screen off: a foreground
+ * service with a media session, which gives the media notification, lock-screen controls,
+ * Bluetooth/headset buttons, audio focus and pausing when headphones are unplugged.
+ * The UI drives it through a MediaController (PlayerPlugin).
+ */
+class PlaybackService : MediaSessionService() {
+  private var session: MediaSession? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    val player = ExoPlayer.Builder(this)
+      .setAudioAttributes(
+        AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+        /* handleAudioFocus = */ true,
+      )
+      .setHandleAudioBecomingNoisy(true)
+      .setWakeMode(C.WAKE_MODE_NETWORK)
+      .build()
+    val openApp = PendingIntent.getActivity(
+      this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    session = MediaSession.Builder(this, QueueInUiPlayer(player)).setSessionActivity(openApp).build()
+  }
+
+  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+  /** Swiped away from recents: keep playing music, otherwise stop. */
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    val player = session?.player
+    if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+  }
+
+  override fun onDestroy() {
+    session?.run {
+      player.release()
+      release()
+    }
+    session = null
+    super.onDestroy()
+  }
+}
+
+/**
+ * The queue lives in the app's UI, so the player holds one song at a time. Next/previous
+ * (notification, lock screen, headset, car) are always offered and go to the UI's queue.
+ */
+private class QueueInUiPlayer(player: Player) : ForwardingPlayer(player) {
+  private val queueCommands = intArrayOf(
+    COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+  )
+
+  override fun getAvailableCommands(): Player.Commands =
+    super.getAvailableCommands().buildUpon().addAll(*queueCommands).build()
+
+  override fun isCommandAvailable(command: Int): Boolean = command in queueCommands || super.isCommandAvailable(command)
+
+  override fun seekToNext() = PlayerEvents.action("nexttrack")
+  override fun seekToNextMediaItem() = PlayerEvents.action("nexttrack")
+  override fun seekToPrevious() = PlayerEvents.action("previoustrack")
+  override fun seekToPreviousMediaItem() = PlayerEvents.action("previoustrack")
+}

@@ -1,0 +1,10 @@
+# The Android app's embedded Python (Chaquopy): the same versions as requirements.txt.
+# yt-dlp's [default] extras are listed one by one, leaving out those with compiled code
+# (brotli, pycryptodomex, websockets: yt-dlp works without them, and they have no Android
+# builds on PyPI) and mutagen (only for tagging files, which the app doesn't do).
+ytmusicapi==1.12.3
+yt-dlp==2026.8.19
+yt-dlp-ejs==0.8.0
+certifi
+requests>=2.32.2,<3
+urllib3>=2.0.2,<3

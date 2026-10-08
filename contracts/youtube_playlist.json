@@ -1,0 +1,52 @@
+{
+  "state": "done",
+  "playlistId": "PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG",
+  "title": "Road trip",
+  "description": "Songs for the car",
+  "artworkUrl": "https://i.ytimg.com/pl/large.jpg",
+  "total": 3,
+  "fetched": 3,
+  "tracks": [
+    {
+      "source": "youtube",
+      "sourceId": "kpkpkpkpkp1",
+      "title": "Karma Police",
+      "artist": "Radiohead",
+      "artistRefs": [
+        {
+          "name": "Radiohead",
+          "id": "UCtopicRadioheadTopic001"
+        }
+      ],
+      "album": null,
+      "durationMs": 240000,
+      "artworkUrl": "https://i.ytimg.com/vi/kpkpkpkpkp1/hqdefault.jpg",
+      "sourceUrl": "https://music.youtube.com/watch?v=kpkpkpkpkp1"
+    },
+    {
+      "source": "youtube",
+      "sourceId": "vevovevove1",
+      "title": "No Surprises",
+      "artist": "Radiohead",
+      "artistRefs": [
+        {
+          "name": "Radiohead",
+          "id": null
+        }
+      ],
+      "album": null,
+      "durationMs": 240000,
+      "artworkUrl": "https://i.ytimg.com/vi/vevovevove1/hqdefault.jpg",
+      "sourceUrl": "https://music.youtube.com/watch?v=vevovevove1"
+    }
+  ],
+  "skipped": [
+    {
+      "position": 2,
+      "title": "[Private video]",
+      "reason": "private"
+    }
+  ],
+  "truncated": false,
+  "error": null
+}

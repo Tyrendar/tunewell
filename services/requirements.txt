@@ -1,0 +1,5 @@
+# YouTube Music search/metadata (structured songs: artist, album, duration).
+ytmusicapi==1.12.3
+# Audio download. [default] adds yt-dlp-ejs, the solver scripts for YouTube's
+# playback challenges (run with Node 22+, which yt-dlp finds on PATH).
+yt-dlp[default]==2026.8.19

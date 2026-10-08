@@ -1,0 +1,699 @@
+//! Tauri commands: the bridge the UI calls through `invoke`.
+
+use crate::audio::{self, PreparedAudio};
+use crate::cache::{CacheManager, CachePolicy, CacheUsage};
+use crate::settings;
+use crate::db::models::{FavoriteTrack, HistoryEntry, Track};
+use crate::db::tracks::{self, LibraryOrder};
+use crate::db::{self, favorites, history, playlists, Db, DbError};
+
+const FOUR_WEEKS_MS: i64 = 28 * 24 * 60 * 60 * 1000;
+use crate::library;
+use crate::playlists::{self as playlist_ops, PlaylistDetail, PlaylistImport, PlaylistSummary, PreviousImport};
+use crate::source::{ErrorCode, MusicSource, SearchResult, SourceError, SourceTrack};
+use serde::Serialize;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use tauri::{AppHandle, Manager, State};
+
+/// The active music source, shared by all commands.
+pub struct SourceState {
+    pub source: Arc<dyn MusicSource>,
+    pub search_gate: Arc<LatestOnly>,
+    /// Loading track B while track A is still waiting to download skips A.
+    pub audio_gate: Arc<LatestOnly>,
+}
+
+impl SourceState {
+    pub fn new(source: Arc<dyn MusicSource>) -> Self {
+        Self { source, search_gate: Arc::default(), audio_gate: Arc::default() }
+    }
+}
+
+#[tauri::command]
+pub async fn source_search(state: State<'_, SourceState>, query: String) -> Result<Vec<SearchResult>, SourceError> {
+    let (source, gate) = (state.source.clone(), state.search_gate.clone());
+    let ticket = gate.ticket(); // taken on arrival, so ticket order = request order
+    blocking(move || gate.run(ticket, || source.search(&query))).await
+}
+
+/// Makes a track playable: from the cache if it's there, otherwise streamed while it downloads.
+/// Before that, the cache is tidied and kept under its limit (never removing this song).
+#[tauri::command]
+pub async fn player_prepare(
+    app: AppHandle,
+    state: State<'_, SourceState>,
+    cache: State<'_, Arc<CacheManager>>,
+    track: SourceTrack,
+) -> Result<PreparedAudio, SourceError> {
+    if track.source != state.source.id() {
+        return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown source: {}", track.source)));
+    }
+    let (music_source, gate, cache) = (state.source.clone(), state.audio_gate.clone(), cache.inner().clone());
+    let ticket = gate.ticket();
+    blocking(move || {
+        gate.run(ticket, || {
+            let source_id = track.source_id.trim();
+            let key = format!("{}-{}", music_source.id(), source_id);
+            // Cache upkeep must never stop a song from playing: problems are logged, not returned.
+            if let Err(e) = with_conn(&app, |conn| {
+                let now = db::now_ms();
+                cache.maintain(conn, &CachePolicy::from_settings(conn, now)?, Some(&key), now).map(|_| ())
+            }) {
+                log::warn!("cache maintenance failed: {e}");
+            }
+            let prepared = audio::prepare(music_source.as_ref(), &cache.dir(), &track).inspect_err(|e| {
+                if e.code != ErrorCode::Superseded {
+                    log::warn!("couldn't play {} ({source_id}): {:?} {}", track.title, e.code, e.message);
+                }
+            })?;
+            if prepared.cached {
+                let _ = with_conn(&app, |conn| cache.touch(conn, &track.source, source_id, db::now_ms()));
+            }
+            Ok(prepared)
+        })
+    })
+    .await
+}
+
+/// Downloads the song that will probably play next, so it starts without a pause.
+/// Best-effort: failures are logged, never shown (the song will simply load when played).
+#[tauri::command]
+pub async fn player_prefetch(
+    state: State<'_, SourceState>,
+    cache: State<'_, Arc<CacheManager>>,
+    track: SourceTrack,
+) -> Result<(), SourceError> {
+    if track.source != state.source.id() {
+        return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown source: {}", track.source)));
+    }
+    let (music_source, dir) = (state.source.clone(), cache.dir());
+    blocking(move || {
+        let source_id = track.source_id.trim();
+        let basename = crate::cache::file_stem(&track.title, track.artist.as_deref(), music_source.id(), source_id);
+        if let Err(e) = music_source.prefetch(source_id, &dir, &basename) {
+            log::info!("prefetch of {} skipped: {:?} {}", track.title, e.code, e.message);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// The cached copy of a track failed to play: delete it so the next attempt downloads it fresh.
+#[tauri::command]
+pub async fn player_invalidate(
+    app: AppHandle,
+    cache: State<'_, Arc<CacheManager>>,
+    source: String,
+    source_id: String,
+) -> Result<bool, CommandError> {
+    let cache = cache.inner().clone();
+    with_db(app, move |conn| cache.remove(conn, &source, &source_id)).await
+}
+
+// ---- Cache settings ----------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheInfo {
+    /// The folder the cache uses.
+    pub dir: String,
+    pub is_default: bool,
+    pub max_bytes: i64,
+    /// Songs not played for this many days are removed (0: never).
+    pub expire_days: i64,
+    /// Playlists played or edited within this many days protect their songs.
+    pub playlist_in_use_days: i64,
+    #[serde(flatten)]
+    pub usage: CacheUsage,
+}
+
+fn cache_info(cache: &CacheManager, conn: &rusqlite::Connection) -> db::Result<CacheInfo> {
+    let now = db::now_ms();
+    let policy = CachePolicy::from_settings(conn, now)?;
+    let usage = cache.sync(conn, &policy.protected, now)?;
+    Ok(CacheInfo {
+        dir: cache.dir().to_string_lossy().into_owned(),
+        is_default: cache.is_default(),
+        max_bytes: settings::cache_max_bytes(conn)?,
+        expire_days: settings::cache_expire_days(conn)?,
+        playlist_in_use_days: settings::PLAYLIST_IN_USE_DAYS,
+        usage,
+    })
+}
+
+/// Applies the current policy now (after a setting changed).
+fn apply_policy(cache: &CacheManager, conn: &rusqlite::Connection) -> db::Result<()> {
+    let now = db::now_ms();
+    cache.maintain(conn, &CachePolicy::from_settings(conn, now)?, None, now).map(|_| ())
+}
+
+#[tauri::command]
+pub async fn cache_get_info(app: AppHandle, cache: State<'_, Arc<CacheManager>>) -> Result<CacheInfo, CommandError> {
+    let cache = cache.inner().clone();
+    with_db(app, move |conn| cache_info(&cache, conn)).await
+}
+
+/// Sets the size limit and immediately trims the cache to it.
+#[tauri::command]
+pub async fn cache_set_max_bytes(
+    app: AppHandle,
+    cache: State<'_, Arc<CacheManager>>,
+    max_bytes: i64,
+) -> Result<CacheInfo, CommandError> {
+    if max_bytes < settings::MIN_CACHE_MAX_BYTES {
+        return Err(CommandError { code: "invalid_request", message: "The cache limit must be at least 100 MB.".into() });
+    }
+    let cache = cache.inner().clone();
+    with_db(app, move |conn| {
+        settings::set(conn, settings::CACHE_MAX_BYTES, &max_bytes.to_string())?;
+        apply_policy(&cache, conn)?;
+        cache_info(&cache, conn)
+    })
+    .await
+}
+
+/// Sets how long unplayed songs stay cached (0 = forever) and applies it now.
+#[tauri::command]
+pub async fn cache_set_expire_days(
+    app: AppHandle,
+    cache: State<'_, Arc<CacheManager>>,
+    days: i64,
+) -> Result<CacheInfo, CommandError> {
+    if !settings::CACHE_EXPIRE_CHOICES.contains(&days) {
+        return Err(CommandError { code: "invalid_request", message: format!("Unsupported period: {days} days.") });
+    }
+    let cache = cache.inner().clone();
+    with_db(app, move |conn| {
+        settings::set(conn, settings::CACHE_EXPIRE_DAYS, &days.to_string())?;
+        apply_policy(&cache, conn)?;
+        cache_info(&cache, conn)
+    })
+    .await
+}
+
+/// Moves the cache to a chosen folder (None: back to the default). The old cache is cleared.
+#[tauri::command]
+pub async fn cache_set_location(
+    app: AppHandle,
+    cache: State<'_, Arc<CacheManager>>,
+    location: Option<String>,
+) -> Result<CacheInfo, CommandError> {
+    let cache = cache.inner().clone();
+    with_db(app, move |conn| {
+        let chosen = location.as_deref().map(std::path::Path::new);
+        cache.set_location(conn, chosen).map_err(DbError::Message)?;
+        match &location {
+            Some(path) => settings::set(conn, settings::CACHE_LOCATION, path)?,
+            None => settings::remove(conn, settings::CACHE_LOCATION)?,
+        }
+        cache_info(&cache, conn)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cache_clear(app: AppHandle, cache: State<'_, Arc<CacheManager>>) -> Result<CacheInfo, CommandError> {
+    let cache = cache.inner().clone();
+    with_db(app, move |conn| {
+        cache.clear(conn)?;
+        cache_info(&cache, conn)
+    })
+    .await
+}
+
+/// Runs a short database operation on the current thread (already off the async runtime).
+fn with_conn<T>(app: &AppHandle, work: impl FnOnce(&rusqlite::Connection) -> db::Result<T>) -> db::Result<T> {
+    let db = app.state::<Db>();
+    let conn = db.0.lock().unwrap_or_else(PoisonError::into_inner);
+    work(&conn)
+}
+
+/// Search used by imports (matching each imported song). Unlike `source_search`, it isn't
+/// "latest only": an import's many searches and the user's own typing must not cancel each other.
+#[tauri::command]
+pub async fn import_search(state: State<'_, SourceState>, query: String) -> Result<Vec<SearchResult>, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.search(&query)).await
+}
+
+/// Finds an artist by name (for songs saved without artist ids).
+#[tauri::command]
+pub async fn source_find_artist(state: State<'_, SourceState>, name: String) -> Result<crate::source::ArtistSummary, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.find_artist(&name)).await
+}
+
+/// An artist's page. Not "latest only": an artist page and an album can load at the same time.
+#[tauri::command]
+pub async fn source_get_artist(state: State<'_, SourceState>, artist_id: String) -> Result<crate::source::ArtistPage, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.get_artist(&artist_id)).await
+}
+
+#[tauri::command]
+pub async fn source_get_album(state: State<'_, SourceState>, album_id: String) -> Result<crate::source::Album, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.get_album(&album_id)).await
+}
+
+/// Songs, artists, albums and playlists for the Search page. "Latest only", like source_search:
+/// typing quickly abandons searches for words already replaced.
+#[tauri::command]
+pub async fn source_search_all(state: State<'_, SourceState>, query: String) -> Result<crate::source::SearchAll, SourceError> {
+    let (source, gate) = (state.source.clone(), state.search_gate.clone());
+    let ticket = gate.ticket();
+    blocking(move || gate.run(ticket, || source.search_all(&query))).await
+}
+
+/// A public playlist's songs, for browsing it without importing.
+#[tauri::command]
+pub async fn source_get_playlist(state: State<'_, SourceState>, playlist_id: String) -> Result<crate::source::PlaylistPreview, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.get_playlist(&playlist_id)).await
+}
+
+/// Songs like this one (for recommendations).
+#[tauri::command]
+pub async fn source_similar_tracks(state: State<'_, SourceState>, source_id: String) -> Result<Vec<SourceTrack>, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.similar_tracks(&source_id)).await
+}
+
+/// New releases, trending and top songs (for discovery).
+#[tauri::command]
+pub async fn source_discover(state: State<'_, SourceState>) -> Result<crate::source::DiscoverFeed, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.discover()).await
+}
+
+/// The downloader's in-app updater (Android): "status", "check", "auto" or "revert".
+#[tauri::command]
+pub async fn source_updates(state: State<'_, SourceState>, action: String) -> Result<serde_json::Value, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.updates(&action)).await
+}
+
+/// Starts reading a public playlist (by link) in the background; poll its status.
+#[tauri::command]
+pub async fn source_playlist_read_start(state: State<'_, SourceState>, link: String) -> Result<crate::source::PlaylistReadStart, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.start_playlist_read(&link)).await
+}
+
+#[tauri::command]
+pub async fn source_playlist_read_status(state: State<'_, SourceState>, job_id: String) -> Result<crate::source::PlaylistRead, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.playlist_read_status(&job_id)).await
+}
+
+#[tauri::command]
+pub async fn source_playlist_read_cancel(state: State<'_, SourceState>, job_id: String) -> Result<(), SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.cancel_playlist_read(&job_id)).await
+}
+
+/// The active source's identity, for showing where songs come from.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceInfo {
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+#[tauri::command]
+pub fn source_info(state: State<'_, SourceState>) -> SourceInfo {
+    SourceInfo { id: state.source.id(), name: state.source.display_name() }
+}
+
+#[tauri::command]
+pub async fn source_get_track(state: State<'_, SourceState>, source_id: String) -> Result<SourceTrack, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.get_track(&source_id)).await
+}
+
+// ---- Library -------------------------------------------------------------
+
+/// Error shape for database commands (the UI shows `message`; `code` drives behaviour).
+#[derive(Debug, Serialize)]
+pub struct CommandError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl From<DbError> for CommandError {
+    fn from(e: DbError) -> Self {
+        let code = match e {
+            DbError::NotFound(_) => "not_found",
+            DbError::Invalid(_) => "invalid_request",
+            DbError::Message(_) => "invalid_request",
+            DbError::Sqlite(_) | DbError::SchemaTooNew { .. } => "database",
+        };
+        Self { code, message: e.to_string() }
+    }
+}
+
+/// Runs a database operation on a worker thread with the shared connection.
+async fn with_db<T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&rusqlite::Connection) -> db::Result<T> + Send + 'static,
+) -> Result<T, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Db>();
+        let conn = db.0.lock().unwrap_or_else(PoisonError::into_inner);
+        work(&conn).map_err(CommandError::from)
+    })
+    .await
+    .unwrap_or_else(|e| Err(CommandError { code: "database", message: format!("background task failed: {e}") }))
+}
+
+/// A track started playing: save it to the library. Returns the stored track (with its id).
+#[tauri::command]
+pub async fn library_track_started(app: AppHandle, track: SourceTrack) -> Result<Track, CommandError> {
+    with_db(app, move |conn| library::track_started(conn, &track, db::now_ms())).await
+}
+
+/// The track was listened to long enough to count as a play: stats + a new history entry.
+#[tauri::command]
+pub async fn library_play_counted(
+    app: AppHandle,
+    track_id: i64,
+    started_at: i64,
+    listened_ms: i64,
+) -> Result<library::PlayRecorded, CommandError> {
+    with_db(app, move |conn| library::play_counted(conn, track_id, started_at, listened_ms, db::now_ms())).await
+}
+
+/// Listening continued (or ended) for a counted play.
+#[tauri::command]
+pub async fn history_update(
+    app: AppHandle,
+    history_id: i64,
+    listened_ms: i64,
+    completed: bool,
+) -> Result<(), CommandError> {
+    let completed_at = completed.then(db::now_ms);
+    with_db(app, move |conn| library::listening_update(conn, history_id, listened_ms, completed_at)).await
+}
+
+/// History, newest first; pass the last entry's `startedAt` as `before` for the next page.
+#[tauri::command]
+pub async fn history_list(
+    app: AppHandle,
+    before: Option<i64>,
+    limit: Option<i64>,
+) -> Result<Vec<HistoryEntry>, CommandError> {
+    let limit = limit.unwrap_or(100).clamp(1, 500);
+    with_db(app, move |conn| history::page(conn, before, limit)).await
+}
+
+#[tauri::command]
+pub async fn library_list(app: AppHandle, view: String, limit: Option<i64>) -> Result<Vec<Track>, CommandError> {
+    let order = match view.as_str() {
+        "recently_played" => LibraryOrder::RecentlyPlayed,
+        "recently_added" => LibraryOrder::RecentlyAdded,
+        "most_played" => LibraryOrder::MostPlayed,
+        "most_played_4w" => {
+            let since = db::now_ms() - FOUR_WEEKS_MS;
+            let limit = limit.unwrap_or(100).clamp(1, 500);
+            return with_db(app, move |conn| tracks::most_played_since(conn, since, limit)).await;
+        }
+        _ => return Err(CommandError { code: "invalid_request", message: format!("unknown library view: {view}") }),
+    };
+    let limit = limit.unwrap_or(100).clamp(1, 500);
+    with_db(app, move |conn| tracks::library(conn, order, limit)).await
+}
+
+#[tauri::command]
+pub async fn library_remove(app: AppHandle, track_id: i64) -> Result<(), CommandError> {
+    with_db(app, move |conn| tracks::remove_from_library(conn, track_id)).await
+}
+
+// ---- Favorites -----------------------------------------------------------
+
+#[tauri::command]
+pub async fn favorites_list(app: AppHandle) -> Result<Vec<FavoriteTrack>, CommandError> {
+    with_db(app, favorites::list).await
+}
+
+#[tauri::command]
+pub async fn favorites_add(app: AppHandle, track: SourceTrack) -> Result<FavoriteTrack, CommandError> {
+    with_db(app, move |conn| library::favorite(conn, &track, db::now_ms())).await
+}
+
+#[tauri::command]
+pub async fn favorites_remove(app: AppHandle, source: String, source_id: String) -> Result<bool, CommandError> {
+    with_db(app, move |conn| library::unfavorite(conn, &source, &source_id)).await
+}
+
+// ---- Playlists -----------------------------------------------------------
+
+#[tauri::command]
+pub async fn playlists_list(app: AppHandle) -> Result<Vec<PlaylistSummary>, CommandError> {
+    with_db(app, playlist_ops::summaries).await
+}
+
+#[tauri::command]
+pub async fn playlists_get(app: AppHandle, playlist_id: i64) -> Result<PlaylistDetail, CommandError> {
+    with_db(app, move |conn| playlist_ops::detail(conn, playlist_id)).await
+}
+
+#[tauri::command]
+pub async fn playlists_create(app: AppHandle, name: String) -> Result<PlaylistSummary, CommandError> {
+    with_db(app, move |conn| playlist_ops::create(conn, &name)).await
+}
+
+#[tauri::command]
+pub async fn playlists_rename(app: AppHandle, playlist_id: i64, name: String) -> Result<(), CommandError> {
+    with_db(app, move |conn| playlists::rename(conn, playlist_id, &name)).await
+}
+
+/// Creates (or updates) a normal playlist from an import, in one transaction.
+#[tauri::command]
+pub async fn playlists_import(app: AppHandle, import: PlaylistImport) -> Result<PlaylistSummary, CommandError> {
+    with_db(app, move |conn| {
+        let summary = playlist_ops::import(conn, &import, db::now_ms())?;
+        log::info!(
+            "imported {} songs from {} as playlist {} ({})",
+            import.entries.len(),
+            import.origin_source,
+            summary.playlist.id,
+            if import.replace_playlist_id.is_some() { "updated" } else { "new" }
+        );
+        Ok(summary)
+    })
+    .await
+}
+
+/// A playlist imported earlier from the same origin (to offer updating it), with its matches.
+#[tauri::command]
+pub async fn playlists_previous_import(
+    app: AppHandle,
+    source: String,
+    origin_id: String,
+) -> Result<Option<PreviousImport>, CommandError> {
+    with_db(app, move |conn| playlist_ops::previous_import(conn, &source, &origin_id)).await
+}
+
+/// The playlist was played from its page: it counts as in use (its songs stay cached).
+#[tauri::command]
+pub async fn playlists_mark_played(app: AppHandle, playlist_id: i64) -> Result<(), CommandError> {
+    with_db(app, move |conn| playlists::mark_played(conn, playlist_id, db::now_ms())).await
+}
+
+#[tauri::command]
+pub async fn playlists_delete(app: AppHandle, playlist_id: i64) -> Result<(), CommandError> {
+    with_db(app, move |conn| playlists::delete(conn, playlist_id)).await
+}
+
+#[tauri::command]
+pub async fn playlists_add_track(
+    app: AppHandle,
+    playlist_id: i64,
+    track: SourceTrack,
+) -> Result<PlaylistSummary, CommandError> {
+    with_db(app, move |conn| playlist_ops::add_track(conn, playlist_id, &track)).await
+}
+
+#[tauri::command]
+pub async fn playlists_remove_entry(app: AppHandle, entry_id: i64) -> Result<(), CommandError> {
+    with_db(app, move |conn| playlists::remove_entry(conn, entry_id)).await
+}
+
+#[tauri::command]
+pub async fn playlists_move_entry(app: AppHandle, entry_id: i64, position: i64) -> Result<(), CommandError> {
+    with_db(app, move |conn| playlists::move_entry(conn, entry_id, position)).await
+}
+
+/// Sources block on I/O; run them off the async runtime's threads.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, SourceError> + Send + 'static,
+) -> Result<T, SourceError> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|e| Err(SourceError::new(ErrorCode::Source, format!("background task failed: {e}"))))
+}
+
+/// Runs requests one at a time, skipping any that became stale while waiting.
+///
+/// The source handles one request at a time and a request can take seconds, so
+/// while one runs, several newer ones may queue up (typing a search, clicking
+/// through tracks). Only the newest is worth running; the rest return
+/// `Superseded` without touching the source.
+#[derive(Default)]
+pub struct LatestOnly {
+    latest: AtomicU64,
+    running: Mutex<()>,
+}
+
+impl LatestOnly {
+    pub fn ticket(&self) -> u64 {
+        self.latest.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn run<T>(&self, ticket: u64, work: impl FnOnce() -> Result<T, SourceError>) -> Result<T, SourceError> {
+        let _running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.latest.load(Ordering::SeqCst) != ticket {
+            return Err(SourceError::new(ErrorCode::Superseded, "a newer request replaced this one"));
+        }
+        work()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+
+    #[test]
+    fn single_search_runs() {
+        let gate = LatestOnly::default();
+        let t = gate.ticket();
+        assert_eq!(gate.run(t, || Ok(42)).unwrap(), 42);
+    }
+
+    #[test]
+    fn searches_queued_behind_a_slow_one_collapse_to_the_newest() {
+        let gate = Arc::new(LatestOnly::default());
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+
+        // A slow search holds the gate until released.
+        let first = gate.ticket();
+        let g = gate.clone();
+        let slow = thread::spawn(move || {
+            g.run(first, || {
+                started_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Ok("first")
+            })
+        });
+        started_rx.recv().unwrap();
+
+        // Two more searches arrive while it runs.
+        let (second, third) = (gate.ticket(), gate.ticket());
+        let spawn_run = |ticket, label: &'static str| {
+            let g = gate.clone();
+            thread::spawn(move || g.run(ticket, || Ok(label)))
+        };
+        let second_handle = spawn_run(second, "second");
+        let third_handle = spawn_run(third, "third");
+        thread::sleep(Duration::from_millis(50)); // let both block on the gate
+        release_tx.send(()).unwrap();
+
+        assert_eq!(slow.join().unwrap().unwrap(), "first", "an already-running search finishes");
+        assert_eq!(second_handle.join().unwrap().unwrap_err().code, ErrorCode::Superseded);
+        assert_eq!(third_handle.join().unwrap().unwrap(), "third");
+    }
+
+    #[test]
+    fn superseded_serializes_for_the_ui() {
+        let gate = LatestOnly::default();
+        let stale = gate.ticket();
+        gate.ticket();
+        let err = gate.run(stale, || Ok(())).unwrap_err();
+        assert_eq!(serde_json::to_value(&err).unwrap()["code"], "superseded");
+    }
+}
+
+// ---- App settings and system integration ------------------------------------
+
+/// All UI settings as `{ name: value }`.
+#[tauri::command]
+pub async fn settings_get(app: AppHandle) -> Result<serde_json::Map<String, serde_json::Value>, CommandError> {
+    with_db(app, settings::get_all).await
+}
+
+/// Changes one setting (checked by kind and range); returns all settings.
+#[tauri::command]
+pub async fn settings_set(
+    app: AppHandle,
+    name: String,
+    value: serde_json::Value,
+) -> Result<serde_json::Map<String, serde_json::Value>, CommandError> {
+    with_db(app, move |conn| {
+        settings::set_by_name(conn, &name, &value)?;
+        settings::get_all(conn)
+    })
+    .await
+}
+
+/// The UI is ready: show the window, unless the app should start minimized.
+#[tauri::command]
+pub fn app_ready(app: AppHandle) {
+    crate::tray::reveal_on_start(&app);
+}
+
+/// The current song for the window title and tray tooltip, e.g. "Karma Police - Radiohead" (None: idle).
+#[tauri::command]
+pub fn system_now_playing(app: AppHandle, text: Option<String>) {
+    crate::tray::set_now_playing(&app, text.as_deref());
+}
+
+// ---- Saved state and logs ---------------------------------------------------
+
+/// State keys the UI may save between runs.
+const STATE_KEYS: &[&str] = &["playback", "recommendations"];
+
+#[tauri::command]
+pub async fn state_get(app: AppHandle, key: String) -> Result<Option<serde_json::Value>, CommandError> {
+    if !STATE_KEYS.contains(&key.as_str()) {
+        return Err(CommandError { code: "invalid_request", message: format!("unknown state: {key}") });
+    }
+    with_db(app, move |conn| {
+        // Unreadable saved state is treated as none (it's only a convenience).
+        Ok(db::app_state::get(conn, &key)?.and_then(|raw| serde_json::from_str(&raw).ok()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn state_set(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), CommandError> {
+    if !STATE_KEYS.contains(&key.as_str()) {
+        return Err(CommandError { code: "invalid_request", message: format!("unknown state: {key}") });
+    }
+    with_db(app, move |conn| db::app_state::set(conn, &key, &value.to_string())).await
+}
+
+/// A song was started and abandoned before it counted as a play (negative signal).
+#[tauri::command]
+pub async fn library_record_skip(app: AppHandle, track_id: i64, listened_ms: i64) -> Result<(), CommandError> {
+    with_db(app, move |conn| crate::recommendations::record_skip(conn, track_id, listened_ms, db::now_ms())).await
+}
+
+/// Listening signals per song, for building recommendations.
+#[tauri::command]
+pub async fn recommendation_signals(app: AppHandle) -> Result<Vec<crate::recommendations::TrackSignals>, CommandError> {
+    with_db(app, |conn| crate::recommendations::signals(conn, db::now_ms())).await
+}
+
+/// Folder holding the log files (shown in Settings for troubleshooting).
+#[tauri::command]
+pub fn log_dir(app: AppHandle) -> Result<String, CommandError> {
+    app.path()
+        .app_log_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| CommandError { code: "invalid_request", message: e.to_string() })
+}

@@ -1,0 +1,305 @@
+import { useState, type ReactNode, type RefObject } from "react";
+import { FOOTER_NAV, LIBRARY_NAV, PRIMARY_NAV, type NavItem, type ViewId } from "../../navigation";
+import { formatDuration } from "../../lib/format";
+import { playerActions, usePlayerState } from "../../player/usePlayer";
+import { upcoming } from "../../queue/queue";
+import { queue, useQueueState } from "../../queue/useQueue";
+import { useBackToClose } from "../../platform/backHistory";
+import { ArtistLinks } from "../artists/ArtistLinks";
+import { describeError } from "../layout/PlayerBar";
+import { QueuePanel } from "../queue/QueuePanel";
+import { TrackArtwork } from "../ui/Artwork";
+import { FavoriteButton } from "../ui/FavoriteButton";
+import {
+  ChevronDownIcon,
+  MoreIcon,
+  NextIcon,
+  PauseIcon,
+  PlayIcon,
+  PrevIcon,
+  QueueIcon,
+  RepeatIcon,
+  RetryIcon,
+  ShuffleIcon,
+} from "../ui/icons";
+import { Slider } from "../ui/Slider";
+
+const byId = (id: ViewId) => [...PRIMARY_NAV, ...LIBRARY_NAV, ...FOOTER_NAV].find((n) => n.id === id)!;
+/** Bottom tabs; everything else is under "More". */
+const TABS: NavItem[] = [byId("home"), byId("search"), byId("library"), byId("playlists")];
+const MORE: NavItem[] = [byId("new"), byId("favorites"), byId("history"), byId("settings")];
+
+interface MobileShellProps {
+  /** The page shown (sub-pages are mapped to their section by the caller). */
+  active: ViewId;
+  onNavigate: (view: ViewId) => void;
+  mainRef: RefObject<HTMLElement | null>;
+  children: ReactNode;
+}
+
+/**
+ * Phone layout: the page, a mini player and bottom tabs. The mini player opens the
+ * full-screen player; Android's back button closes whatever is open on top.
+ */
+export function MobileShell({ active, onNavigate, mainRef, children }: MobileShellProps) {
+  const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  useBackToClose(nowPlayingOpen, () => setNowPlayingOpen(false));
+  useBackToClose(queueOpen, () => setQueueOpen(false));
+  useBackToClose(moreOpen, () => setMoreOpen(false));
+
+  const moreActive = MORE.some((m) => m.id === active);
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* Pages never scroll sideways on a phone (carousels scroll inside themselves). */}
+      <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-6 pt-5">
+        {children}
+      </main>
+      <MiniPlayer onOpen={() => setNowPlayingOpen(true)} />
+      <nav aria-label="Main" className="grid grid-cols-5 border-t border-line bg-panel">
+        {TABS.map((item) => (
+          <TabButton key={item.id} item={item} active={item.id === active} onClick={() => onNavigate(item.id)} />
+        ))}
+        <TabButton
+          item={{ id: "settings", label: "More", icon: MoreIcon }}
+          active={moreActive || moreOpen}
+          onClick={() => setMoreOpen(true)}
+        />
+      </nav>
+
+      {moreOpen && (
+        <Sheet label="More" onClose={() => setMoreOpen(false)}>
+          <ul className="py-2">
+            {MORE.map((item) => {
+              const Icon = item.icon;
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigate(item.id);
+                      setMoreOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-4 px-6 py-3.5 text-left text-base ${item.id === active ? "text-brass" : ""}`}
+                  >
+                    <Icon size={22} />
+                    {item.label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Sheet>
+      )}
+
+      {nowPlayingOpen && <NowPlaying onClose={() => setNowPlayingOpen(false)} onOpenQueue={() => setQueueOpen(true)} />}
+
+      {queueOpen && (
+        <div className="fixed inset-0 z-50 flex bg-panel [&>aside]:w-full [&>aside]:border-l-0">
+          <QueuePanel onClose={() => setQueueOpen(false)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TabButton({ item, active, onClick }: { item: NavItem; active: boolean; onClick: () => void }) {
+  const Icon = item.icon;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={`flex flex-col items-center gap-1 pb-2 pt-2.5 text-[11px] font-medium ${active ? "text-text" : "text-muted"}`}
+    >
+      <span className={active ? "text-brass" : ""}>
+        <Icon size={22} />
+      </span>
+      {item.label}
+    </button>
+  );
+}
+
+/** Bottom sheet over a dimmed page; tapping outside closes it. */
+function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col justify-end bg-black/50" onClick={onClose}>
+      <div role="dialog" aria-label={label} className="rounded-t-2xl bg-panel pb-2" onClick={(e) => e.stopPropagation()}>
+        <div aria-hidden="true" className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-line" />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Compact player above the tabs: tap to open the full player. */
+function MiniPlayer({ onOpen }: { onOpen: () => void }) {
+  const s = usePlayerState();
+  const q = useQueueState();
+  if (!s.track) return null;
+  const loading = s.status === "loading";
+  const hasNext = upcoming(q).length > 0 || (q.repeat !== "off" && q.items.length > 0);
+  const progress = s.durationSec > 0 ? Math.min(100, (s.positionSec / s.durationSec) * 100) : 0;
+
+  return (
+    <div aria-label="Player" role="region" className="relative border-t border-line bg-panel">
+      <div aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 bg-line">
+        <div className="h-full bg-brass" style={{ width: `${progress}%` }} />
+      </div>
+      <div className="flex items-center gap-3 px-3 py-2">
+        <button type="button" onClick={onOpen} aria-label="Open player" className="flex min-w-0 flex-1 items-center gap-3 text-left">
+          <TrackArtwork track={s.track} size="small" className="w-11 shrink-0 rounded-md" />
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-medium">{s.track.title}</span>
+            <span className={`block truncate text-xs ${s.status === "error" ? "text-danger" : "text-muted"}`}>
+              {s.status === "error" && s.error ? describeError(s.error) : loading ? "Getting audio…" : (s.track.artist ?? "")}
+            </span>
+          </span>
+        </button>
+        <PlayButton size="small" />
+        <button
+          type="button"
+          aria-label="Next"
+          disabled={!hasNext}
+          onClick={queue.next}
+          className="inline-flex h-10 w-10 items-center justify-center text-text disabled:opacity-35"
+        >
+          <NextIcon size={22} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Play/pause (retry after an error, spinner while loading). */
+function PlayButton({ size }: { size: "small" | "large" }) {
+  const s = usePlayerState();
+  const playing = s.status === "playing";
+  const loading = s.status === "loading";
+  const failed = s.status === "error";
+  const icon = size === "large" ? 30 : 22;
+  return (
+    <button
+      type="button"
+      onClick={() => void playerActions.togglePlay()}
+      disabled={!s.track || loading}
+      aria-label={loading ? "Loading" : failed ? "Retry" : playing ? "Pause" : "Play"}
+      className={`relative inline-flex shrink-0 items-center justify-center rounded-full
+        ${size === "large" ? "h-18 w-18 bg-text text-ink" : "h-10 w-10 text-text"}
+        [&:disabled:not([aria-label=Loading])]:opacity-40`}
+    >
+      {loading ? (
+        <span className="spinner" />
+      ) : failed ? (
+        <RetryIcon size={icon} />
+      ) : playing ? (
+        <PauseIcon size={icon} />
+      ) : (
+        <PlayIcon size={icon} />
+      )}
+      {playing && s.buffering && <span aria-hidden="true" className="spinner-ring text-brass" />}
+    </button>
+  );
+}
+
+/** Full-screen player: artwork, seek bar and all controls. */
+function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue: () => void }) {
+  const s = usePlayerState();
+  const q = useQueueState();
+  const [preview, setPreview] = useState<number | null>(null);
+  const hasNext = upcoming(q).length > 0 || (q.repeat !== "off" && q.items.length > 0);
+  const canSeek = s.status === "ready" || s.status === "playing";
+  const shown = preview ?? s.positionSec;
+  const repeatLabel = { off: "Repeat: off", queue: "Repeat: queue", track: "Repeat: this song" }[q.repeat];
+
+  return (
+    <div role="dialog" aria-label="Now playing" className="fixed inset-0 z-40 flex flex-col bg-ink px-6 pb-8 pt-3">
+      <div className="flex items-center justify-between">
+        <button type="button" aria-label="Close player" onClick={onClose} className="-ml-2 p-2 text-muted">
+          <ChevronDownIcon size={26} />
+        </button>
+        <p className="text-xs font-medium uppercase tracking-wider text-muted">Now playing</p>
+        <button type="button" aria-label="Show queue" onClick={onOpenQueue} className="-mr-2 p-2 text-muted">
+          <QueueIcon size={22} />
+        </button>
+      </div>
+
+      <div className="flex min-h-0 flex-1 items-center justify-center py-6">
+        {s.track ? (
+          <TrackArtwork track={s.track} size="large" className="aspect-square max-h-full w-full max-w-sm rounded-xl shadow-2xl shadow-black/50" />
+        ) : (
+          <div className="aspect-square w-full max-w-sm rounded-xl border border-dashed border-line" />
+        )}
+      </div>
+
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-display text-2xl font-semibold">{s.track?.title ?? "Nothing playing"}</p>
+          {s.track && (
+            <p className="truncate text-base text-muted">
+              <ArtistLinks track={s.track} onOpen={onClose} />
+            </p>
+          )}
+        </div>
+        {s.track && <FavoriteButton track={s.track} size={24} className="mt-1 shrink-0" />}
+      </div>
+
+      {s.status === "error" && s.error && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {describeError(s.error)}
+        </p>
+      )}
+
+      <div className="mt-5">
+        <Slider
+          className="w-full"
+          label="Seek"
+          value={Math.min(s.positionSec, s.durationSec)}
+          max={s.durationSec}
+          step={0.5}
+          disabled={!canSeek}
+          valueText={`${formatDuration(shown)} of ${formatDuration(s.durationSec)}`}
+          commitOnRelease
+          onPreview={setPreview}
+          buffered={s.bufferedSec}
+          onChange={(v) => void playerActions.seek(v)}
+        />
+        <div className="mt-1 flex justify-between text-xs tabular-nums text-muted">
+          <span>{formatDuration(shown)}</span>
+          <span>{formatDuration(s.durationSec)}</span>
+        </div>
+      </div>
+
+      <div className="mt-4 flex items-center justify-between">
+        <button
+          type="button"
+          aria-label={q.shuffle ? "Shuffle: on" : "Shuffle: off"}
+          aria-pressed={q.shuffle}
+          onClick={queue.toggleShuffle}
+          className={`p-2 ${q.shuffle ? "text-brass" : "text-muted"}`}
+        >
+          <ShuffleIcon size={22} />
+        </button>
+        <button type="button" aria-label="Previous" disabled={!s.track} onClick={queue.previous} className="p-2 disabled:opacity-35">
+          <PrevIcon size={30} />
+        </button>
+        <PlayButton size="large" />
+        <button type="button" aria-label="Next" disabled={!hasNext} onClick={queue.next} className="p-2 disabled:opacity-35">
+          <NextIcon size={30} />
+        </button>
+        <button
+          type="button"
+          aria-label={repeatLabel}
+          aria-pressed={q.repeat !== "off"}
+          onClick={queue.cycleRepeat}
+          className={`relative p-2 ${q.repeat !== "off" ? "text-brass" : "text-muted"}`}
+        >
+          <RepeatIcon size={22} />
+          {q.repeat === "track" && <span className="absolute right-1 top-1 text-[9px] font-bold leading-none">1</span>}
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "source": "youtube",
+    "sourceId": "1uYWYWPc9HU",
+    "title": "Karma Police",
+    "artist": "Radiohead",
+    "artistRefs": [
+      {
+        "name": "Radiohead",
+        "id": "UCq19-LqvG35A-30oyAiPiqA"
+      }
+    ],
+    "album": "OK Computer",
+    "durationMs": 262000,
+    "artworkUrl": "https://lh3.example/large=w120-h120",
+    "sourceUrl": "https://music.youtube.com/watch?v=1uYWYWPc9HU"
+  }
+]

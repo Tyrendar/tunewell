@@ -1,0 +1,107 @@
+import { useEffect } from "react";
+import { ReleaseShelf, Shelf, TrackShelf } from "../components/home/Shelves";
+import { EmptyState } from "../components/ui/EmptyState";
+import { HomeIcon } from "../components/ui/icons";
+import { PageHeader } from "../components/ui/PageHeader";
+import { formatRelative } from "../lib/format";
+import { libraryStore, useLibraryState } from "../library/useLibrary";
+import { toSourceTrack } from "../library/types";
+import type { ViewProps } from "../navigation";
+import { recommendationsStore, useRecommendations } from "../recommendations/store";
+
+const SHELF_SIZE = 12;
+
+export function HomeView({ onNavigate }: ViewProps) {
+  const recent = useLibraryState().recently_played;
+  const r = useRecommendations();
+
+  useEffect(() => {
+    void libraryStore.load("recently_played");
+    void recommendationsStore.load();
+  }, []);
+
+  const recentTracks = recent.tracks.slice(0, SHELF_SIZE).map(toSourceTrack);
+  const recs = r.recs;
+  const personal = recs && (recs.recommended.length > 0 || recs.rediscover.length > 0);
+  const newReleases = recs ? [...recs.newReleases.fromYourArtists, ...recs.newReleases.singles, ...recs.newReleases.albums].slice(0, SHELF_SIZE) : [];
+  const nothingYet = recentTracks.length === 0 && !personal && (recent.status === "ready" || recent.status === "error") && !r.loading && !r.updating;
+
+  return (
+    <div className="space-y-10 pb-8">
+      <PageHeader title="Home">
+        <div className="flex items-center gap-3 text-xs text-muted" aria-live="polite">
+          {r.updating ? (
+            <span>Updating recommendations…</span>
+          ) : r.error ? (
+            <span className="text-danger">Couldn't update recommendations: {r.error}</span>
+          ) : recs ? (
+            <span>Recommendations updated {formatRelative(recs.generatedAt)}</span>
+          ) : null}
+          <button
+            type="button"
+            disabled={r.updating}
+            onClick={() => void recommendationsStore.refresh()}
+            className="rounded-full bg-raised px-3 py-1.5 text-xs font-medium text-text hover:bg-line disabled:opacity-50"
+          >
+            Refresh
+          </button>
+        </div>
+      </PageHeader>
+
+      {nothingYet && (
+        <EmptyState icon={HomeIcon} title="Nothing here yet">
+          Search for a song and play it. What you listen to shapes what appears here.
+        </EmptyState>
+      )}
+
+      <TrackShelf
+        title="Recently played"
+        tracks={recentTracks}
+        action={
+          <button type="button" onClick={() => onNavigate("library")} className="text-sm text-muted hover:text-text">
+            Show all
+          </button>
+        }
+      />
+
+      {r.loading && !recs && <ShelfSkeleton title="Recommended for you" />}
+      {recs && (
+        <>
+          <TrackShelf title="Recommended for you" subtitle="Mostly artists you love, with a few new ones" tracks={recs.recommended} />
+          {recs.becauseYouListen && (
+            <TrackShelf title={`Because you listen to ${recs.becauseYouListen.artist}`} tracks={recs.becauseYouListen.tracks} />
+          )}
+          {recs.moreLikeThis && <TrackShelf title={`More like ${recs.moreLikeThis.seed.title}`} tracks={recs.moreLikeThis.tracks} />}
+          <TrackShelf title="Discover" subtitle="Artists new to you" tracks={recs.discover} />
+          <TrackShelf title="Rediscover" subtitle="Songs you loved but haven't played in a while" tracks={recs.rediscover} />
+          <ReleaseShelf
+            title="New releases"
+            releases={newReleases}
+            action={
+              <button type="button" onClick={() => onNavigate("new")} className="text-sm text-muted hover:text-text">
+                See all
+              </button>
+            }
+          />
+          {!personal && <TrackShelf title="Trending" tracks={recs.newReleases.trending.slice(0, SHELF_SIZE)} />}
+          {!personal && recentTracks.length > 0 && (
+            <p className="text-sm text-muted">Listen to a few more songs and personal recommendations will appear here.</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ShelfSkeleton({ title }: { title: string }) {
+  return (
+    <Shelf title={title}>
+      {Array.from({ length: 6 }, (_, i) => (
+        <li key={i} className="w-40 shrink-0 p-2" aria-hidden="true">
+          <div className="aspect-square w-full animate-pulse rounded-lg bg-raised" />
+          <div className="mt-3 h-3 w-3/4 animate-pulse rounded bg-raised" />
+        </li>
+      ))}
+    </Shelf>
+  );
+}
