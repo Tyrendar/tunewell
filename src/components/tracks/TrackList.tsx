@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type R
 import { formatDurationMs } from "../../lib/format";
 import type { SourceTrack } from "../../sources";
 import { TrackArtwork } from "../ui/Artwork";
-import { ClockIcon, MoreIcon, PauseIcon, PlayIcon, VolumeIcon } from "../ui/icons";
+import { ClockIcon, DownloadedIcon, MoreIcon, PauseIcon, PlayIcon, VolumeIcon } from "../ui/icons";
+import { offlineKey, useOffline } from "../../cache/offline";
 import { TrackMenu, type MenuAction } from "../ui/TrackMenu";
 import { FavoriteButton } from "../ui/FavoriteButton";
 import { favoritesStore } from "../../favorites/useFavorites";
@@ -75,6 +76,9 @@ export function TrackList({
   listRef,
 }: TrackListProps) {
   const touch = platform.isTouch;
+  /** Android: mark songs that are available offline. */
+  const showOffline = platform.hasOfflineDownloads;
+  const offlineState = useOffline();
   const row = touch ? TOUCH_ROW : [ROW, ROW_WITH_EXTRA, ROW_WITH_TWO][Math.min(extras.length, 2)];
   const ownRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ result: SourceTrack; index: number; key: string; at: { x: number; y: number } } | null>(null);
@@ -245,6 +249,9 @@ export function TrackList({
                 <div className="min-w-0">
                   <p className={`truncate font-medium ${current ? "text-brass" : ""}`}>{r.title}</p>
                   <p className="truncate text-xs text-muted">
+                    {showOffline && offlineState.downloaded.has(offlineKey(r)) && (
+                      <DownloadedIcon size={12} role="img" aria-label="Downloaded" className="mr-1 inline-block align-[-1px] text-brass" />
+                    )}
                     {/* Phones: plain text, so a tap anywhere on the row plays it ("Go to" is in the ⋯ menu). */}
                     {touch ? r.artist ?? "Unknown artist" : <ArtistLinks track={r} focusable={false} />}
                   </p>

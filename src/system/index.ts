@@ -5,6 +5,7 @@ import { nativeSession, player, playerActions } from "../player/usePlayer";
 import { queue } from "../queue/useQueue";
 import { settingsStore } from "../settings/settingsStore";
 import { platform } from "../platform";
+import { offline } from "../cache/offline";
 import { connectMediaSession } from "./mediaSession";
 import { connectSongNotifications } from "./notifications";
 import { shortcutFor, type ShortcutAction } from "./shortcuts";
@@ -99,6 +100,27 @@ export function startSystemIntegration(): () => void {
   });
 
   attempt("start times", () => connectStartTimes(player));
+
+  // Android: the "downloaded" marks. Playing a song downloads it too, so look again when a
+  // song starts and once it has had time to finish downloading.
+  attempt("offline marks", () => {
+    if (!platform.hasOfflineDownloads) return;
+    void offline.refresh();
+    let playId = -1;
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const stop = player.subscribe(() => {
+      const s = player.getState();
+      if (s.status !== "playing" || s.playId === playId) return;
+      playId = s.playId;
+      void offline.refresh();
+      clearTimeout(later);
+      later = setTimeout(() => void offline.refresh(), 30_000);
+    });
+    return () => {
+      stop();
+      clearTimeout(later);
+    };
+  });
 
   // Android: keep yt-dlp current without app updates (checks at most daily; see updates.py).
   // A minute after start, so it never competes with the first search or song.

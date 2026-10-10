@@ -99,6 +99,46 @@ pub async fn player_prefetch(
     .await
 }
 
+/// Downloads songs for offline listening (e.g. a whole playlist) into the cache, in the
+/// background, one at a time, never competing with playback. Answers the queue's status.
+#[tauri::command]
+pub async fn cache_download(
+    state: State<'_, SourceState>,
+    cache: State<'_, Arc<CacheManager>>,
+    tracks: Vec<SourceTrack>,
+) -> Result<serde_json::Value, SourceError> {
+    let (music_source, dir) = (state.source.clone(), cache.dir());
+    let items: Vec<serde_json::Value> = tracks
+        .iter()
+        .filter(|t| t.source == music_source.id())
+        .map(|t| {
+            let id = t.source_id.trim();
+            serde_json::json!({
+                "source_id": id,
+                "basename": crate::cache::file_stem(&t.title, t.artist.as_deref(), music_source.id(), id),
+            })
+        })
+        .collect();
+    blocking(move || music_source.downloads("add", serde_json::json!({ "dest_dir": dir, "items": items }))).await
+}
+
+/// The offline-download queue: "status" or "cancel" (stops the songs not downloaded yet).
+#[tauri::command]
+pub async fn cache_downloads(state: State<'_, SourceState>, action: String) -> Result<serde_json::Value, SourceError> {
+    if action != "status" && action != "cancel" {
+        return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown action: {action}")));
+    }
+    let source = state.source.clone();
+    blocking(move || source.downloads(&action, serde_json::json!({}))).await
+}
+
+/// The songs available offline, as `<source>-<id>` keys.
+#[tauri::command]
+pub async fn cache_downloaded(cache: State<'_, Arc<CacheManager>>) -> Result<Vec<String>, SourceError> {
+    let cache = cache.inner().clone();
+    blocking(move || Ok(cache.downloaded_keys())).await
+}
+
 /// The cached copy of a track failed to play: delete it so the next attempt downloads it fresh.
 #[tauri::command]
 pub async fn player_invalidate(

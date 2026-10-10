@@ -325,6 +325,20 @@ impl CacheManager {
         }
     }
 
+    /// The songs fully downloaded in the folder, as `<source>-<id>` keys (what the UI
+    /// marks as available offline). Reads the folder, so it's right even before indexing.
+    pub fn downloaded_keys(&self) -> Vec<String> {
+        let mut keys: Vec<String> = self
+            .owned_files()
+            .into_iter()
+            .filter(|(path, file)| !file.partial && std::fs::metadata(path).is_ok_and(|m| m.len() > 0))
+            .map(|(_, file)| file.key())
+            .collect();
+        keys.sort();
+        keys.dedup();
+        keys
+    }
+
     /// Files in the folder that the cache owns, with their parsed names.
     fn owned_files(&self) -> Vec<(PathBuf, CacheFile)> {
         let Ok(entries) = std::fs::read_dir(self.dir()) else { return Vec::new() };
@@ -478,6 +492,23 @@ mod tests {
     }
 
     const BIG: u64 = u64::MAX;
+
+    #[test]
+    fn downloaded_keys_are_the_finished_songs_only() {
+        let fx = fixture("downloaded");
+        for name in [
+            "Creep - Radiohead [youtube-aaa].webm",
+            "Old style youtube-bbb.webm", // not ours: no key
+            "youtube-ccc.m4a",            // the old naming
+            "Half [youtube-ddd].webm.part",
+            "Empty [youtube-eee].webm",
+            "notes.txt",
+        ] {
+            let size = if name.starts_with("Empty") { 0 } else { 10 };
+            fs::write(fx.dir.join(name), vec![0u8; size]).unwrap();
+        }
+        assert_eq!(fx.cache.downloaded_keys(), vec!["youtube-aaa", "youtube-ccc"]);
+    }
 
     #[test]
     fn songs_not_played_for_a_while_are_removed_even_with_room_to_spare() {

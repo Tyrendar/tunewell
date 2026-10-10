@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { cacheApi, type CacheInfo } from "../../cache/cacheApi";
+import { offline } from "../../cache/offline";
 import { formatBytes } from "../../lib/format";
 import { toast } from "../../lib/toasts";
 import { ConfirmDialog } from "../ui/Dialog";
@@ -33,6 +34,7 @@ export function StorageSettings() {
       setInfo(await work());
       setError(null);
       if (done) toast.show(done);
+      void offline.refresh(); // clearing or shrinking the cache removes downloaded songs
     } catch (e) {
       const message = errorMessage(e);
       if (info) toast.show(message, "error");

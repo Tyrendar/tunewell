@@ -3,7 +3,7 @@ import { PlaylistCover } from "../components/playlists/PlaylistCover";
 import { TrackList, TrackListSkeleton } from "../components/tracks/TrackList";
 import { ConfirmDialog, PromptDialog } from "../components/ui/Dialog";
 import { EmptyState } from "../components/ui/EmptyState";
-import { AlertIcon, ChevronLeftIcon, MoreIcon, PlayIcon, PlaylistIcon, ShuffleIcon } from "../components/ui/icons";
+import { AlertIcon, ChevronLeftIcon, DownloadedIcon, DownloadIcon, MoreIcon, PlayIcon, PlaylistIcon, ShuffleIcon } from "../components/ui/icons";
 import { TrackMenu } from "../components/ui/TrackMenu";
 import { formatRelative } from "../lib/format";
 import { toSourceTrack } from "../library/types";
@@ -11,6 +11,10 @@ import { playerActions, usePlayerState } from "../player/usePlayer";
 import { playlistsStore, usePlaylistsState } from "../playlists/usePlaylists";
 import { queue } from "../queue/useQueue";
 import { platform } from "../platform";
+import { offline, offlineKey, useOffline } from "../cache/offline";
+import { toast } from "../lib/toasts";
+import { errorMessage } from "../lib/errors";
+import type { SourceTrack } from "../sources";
 
 /** How import origins are named on screen. */
 const ORIGIN_NAMES: Record<string, string> = { spotify: "Spotify", youtube: "YouTube" };
@@ -117,6 +121,13 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
             >
               <ShuffleIcon size={16} /> Shuffle
             </button>
+            {platform.hasOfflineDownloads && tracks.length > 0 && (
+              <DownloadButton
+                tracks={tracks}
+                // In-use playlists keep their songs when the cache is cleaned up.
+                onStart={() => void playlistsStore.markPlayed(id)}
+              />
+            )}
             <button
               type="button"
               aria-label="Playlist options"
@@ -208,5 +219,55 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
         />
       )}
     </>
+  );
+}
+
+/**
+ * Android: download the whole playlist for offline listening. Shows how many of its songs are
+ * downloaded; while they download, tapping stops the downloads.
+ */
+function DownloadButton({ tracks, onStart }: { tracks: SourceTrack[]; onStart: () => void }) {
+  const state = useOffline();
+  const [busy, setBusy] = useState(false);
+  const total = tracks.length;
+  const done = tracks.filter((t) => state.downloaded.has(offlineKey(t))).length;
+  const downloading = state.queue.pending > 0 && tracks.some((t) => state.requested.has(offlineKey(t)));
+
+  useEffect(() => {
+    void offline.refresh();
+  }, []);
+
+  const start = async () => {
+    setBusy(true);
+    try {
+      onStart();
+      await offline.download(tracks);
+      toast.show(`Downloading ${total - done} ${total - done === 1 ? "song" : "songs"} in the background`);
+    } catch (e) {
+      toast.show(`Couldn't start the download: ${errorMessage(e)}`, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const base = "inline-flex items-center gap-2 rounded-full bg-raised px-5 py-2.5 text-sm font-medium hover:bg-line disabled:opacity-60";
+  if (done === total) {
+    return (
+      <button type="button" disabled className={base}>
+        <DownloadedIcon size={16} className="text-brass" /> Downloaded
+      </button>
+    );
+  }
+  if (downloading) {
+    return (
+      <button type="button" onClick={() => void offline.cancel()} aria-label={`Stop downloading (${done} of ${total} downloaded)`} className={base}>
+        <span className="spinner text-brass" aria-hidden="true" /> Stop · {done} of {total}
+      </button>
+    );
+  }
+  return (
+    <button type="button" disabled={busy} onClick={() => void start()} className={base}>
+      <DownloadIcon size={16} /> {done > 0 ? `Download · ${done} of ${total}` : "Download"}
+    </button>
   );
 }

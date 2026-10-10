@@ -110,6 +110,13 @@ export const ChevronDownIcon = (p: IconProps) => (
 export const DownloadIcon = (p: IconProps) => (
   <Svg {...p}><path d="M12 4v11" /><path d="m7 10 5 5 5-5" /><path d="M5 20h14" /></Svg>
 );
+/** Available offline: a filled disc with a down arrow (the arrow in the page colour). */
+export const DownloadedIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9.5" fill="currentColor" stroke="none" />
+    <path d="M12 7v9M8 12.5l4 4 4-4" stroke="var(--color-ink)" strokeWidth={2.2} />
+  </Svg>
+);
 export const SparkleIcon = (p: IconProps) => (
   <Svg {...p}><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></Svg>
 );

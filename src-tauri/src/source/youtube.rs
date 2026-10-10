@@ -190,6 +190,12 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
         });
     }
 
+    fn downloads(&self, action: &str, params: Value) -> Result<Value, SourceError> {
+        let mut params = if params.is_object() { params } else { json!({}) };
+        params["action"] = json!(action);
+        call(&self.audio_service, "downloads", params, REQUEST_TIMEOUT)
+    }
+
     fn updates(&self, action: &str) -> Result<Value, SourceError> {
         // On the audio service: that's where yt-dlp runs (on Android both share one Python).
         call(&self.audio_service, "updates", json!({ "action": action }), REQUEST_TIMEOUT)

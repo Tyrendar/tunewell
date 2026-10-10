@@ -358,6 +358,90 @@ class PrefetchTests(unittest.TestCase):
             svc.prefetch("bad", self.dir, "x")
 
 
+class DownloadQueueTests(unittest.TestCase):
+    """Playlists downloaded for offline listening, without ever competing with playback."""
+
+    A, B, C = VIDEO_ID, "zB92UBjr9UE", "dQw4w9WgXcQ"
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.data = os.urandom(200_000)
+
+    def service(self, delay=0.02, **kwargs):
+        self.fetcher = FakeFetcher(self.data, delay=delay, **kwargs)
+        svc = StreamService(self.fetcher)
+        self.addCleanup(lambda: svc._server and svc._server.close())
+        self.addCleanup(lambda: svc.downloads("cancel"))
+        svc._downloads.WAIT_SECONDS = 0.05
+        return svc
+
+    def items(self, *ids):
+        return [{"source_id": i, "basename": f"youtube-{i}"} for i in ids]
+
+    def finished(self, svc, timeout=10):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            status = svc.downloads("status")
+            if status["pending"] == 0:
+                return status
+            time.sleep(0.05)
+        self.fail(f"downloads didn't finish: {svc.downloads('status')}")
+
+    def files(self):
+        return sorted(n for n in os.listdir(self.dir) if n.endswith(".webm"))
+
+    def test_downloads_every_song_once_skipping_ones_already_there(self):
+        svc = self.service()
+        with open(os.path.join(self.dir, f"youtube-{self.C}.webm"), "wb") as f:
+            f.write(b"already here")
+        self.assertEqual(svc.downloads("add", self.dir, self.items(self.A, self.B, self.C))["pending"], 2)
+        svc.downloads("add", self.dir, self.items(self.A, self.B))  # asked twice: still once each
+        self.assertEqual(self.finished(svc), {"pending": 0, "done": 2, "failed": 0})
+        self.assertEqual(self.files(), sorted(f"youtube-{i}.webm" for i in (self.A, self.B, self.C)))
+        self.assertEqual(len(self.fetcher.downloads), 2)
+
+    def test_waits_for_the_song_playing_then_downloads(self):
+        svc = self.service(delay=0.05)
+        playing = svc.open_stream(self.A, self.dir, "youtube-" + self.A)
+        svc.downloads("add", self.dir, self.items(self.B))
+        time.sleep(0.2)
+        self.assertEqual(self.fetcher.downloads, [os.path.join(self.dir, f"youtube-{self.A}.webm")], "B waits for A")
+        self.assertEqual(get(playing["url"])[2], self.data, "the song playing is unaffected")
+        self.assertEqual(self.finished(svc)["done"], 1)
+        self.assertIn(f"youtube-{self.B}.webm", self.files())
+
+    def test_playing_another_song_interrupts_and_the_download_resumes_after(self):
+        svc = self.service(delay=0.1)
+        svc.downloads("add", self.dir, self.items(self.B))
+        deadline = time.monotonic() + 3
+        while not self.fetcher.downloads and time.monotonic() < deadline:
+            time.sleep(0.02)
+        played = svc.open_stream(self.A, self.dir, "youtube-" + self.A)  # needs the network now
+        self.assertEqual(get(played["url"])[2], self.data)
+        self.assertEqual(self.finished(svc), {"pending": 0, "done": 1, "failed": 0})
+        self.assertIn(f"youtube-{self.B}.webm", self.files(), "B was downloaded after all")
+
+    def test_failures_are_counted_and_cancel_stops_the_rest(self):
+        svc = self.service(fail=100_000)
+        svc.downloads("add", self.dir, self.items(self.A))
+        self.assertEqual(self.finished(svc)["failed"], 1)
+
+        svc = self.service(delay=0.2)
+        svc.downloads("add", self.dir, self.items(self.A, self.B, self.C))
+        time.sleep(0.3)
+        self.assertEqual(svc.downloads("cancel")["pending"], 1, "only the song under way is left")
+        self.assertEqual(self.finished(svc)["pending"], 0)
+        time.sleep(0.3)
+        self.assertEqual(self.files(), [], "nothing finished after cancelling")
+
+    def test_rejects_bad_requests(self):
+        svc = self.service()
+        with self.assertRaises(SourceError):
+            svc.downloads("add", self.dir, [{"source_id": "../etc", "basename": "x"}])
+        with self.assertRaises(SourceError):
+            svc.downloads("explode")
+
+
 class RealYtDlpStreamTests(unittest.TestCase):
     """Real yt-dlp downloading from a slow local server, streamed through the real StreamServer."""
 

@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .audio import AudioFetcher, file_key, find_complete, mime_type, validate
-from .errors import SourceError
+from .errors import InvalidRequest, SourceError
 
 CHUNK = 64 * 1024
 POLL_SECONDS = 0.05
@@ -237,6 +237,21 @@ class StreamService:
         self._server: StreamServer | None = None
         self._lock = threading.Lock()
         self._prefetch: _Prefetch | None = None
+        self._downloads = _DownloadQueue(self)
+
+    def downloads(self, action: str, dest_dir: str = "", items: list | None = None) -> dict[str, Any]:
+        """Songs to keep for offline listening (e.g. a whole playlist), downloaded one at a
+        time in the background: "add" (items: [{source_id, basename}]), "status", "cancel"."""
+        if action == "add":
+            for item in items or []:
+                validate(item.get("source_id"), dest_dir, item.get("basename"))
+            os.makedirs(dest_dir, exist_ok=True)
+            self._downloads.add(dest_dir, [(i["source_id"], i["basename"]) for i in items or []])
+        elif action == "cancel":
+            self._downloads.cancel()
+        elif action != "status":
+            raise InvalidRequest(f"unknown downloads action: {action!r}")
+        return self._downloads.status()
 
     def server(self) -> StreamServer:
         # Created on first use, so only the process that streams opens a port.
@@ -390,6 +405,114 @@ class StreamService:
             # Hand the bandwidth to a song waiting to be prefetched.
             self._start_waiting_prefetch()
 
+    def _is_busy(self, server: StreamServer) -> bool:
+        """Playback (or the song queued to play next) is using the network."""
+        with self._lock:
+            waiting_prefetch = self._prefetch is not None and not self._prefetch.started
+        return waiting_prefetch or bool(server.active_downloads())
+
     @staticmethod
     def _result(url: str, stream: Stream, *, cached: bool, duration_ms: int | None) -> dict[str, Any]:
         return {"url": url, "sizeBytes": stream.size, "mime": stream.mime, "cached": cached, "durationMs": duration_ms}
+
+
+class _DownloadQueue:
+    """Songs to keep for offline listening, downloaded one at a time in the background.
+
+    Playback always comes first: a song waits while anything else is downloading (the song
+    playing, or the next one being fetched ahead). Playing a song from the queue while it
+    downloads shares the download; playing another song interrupts it, and it's tried again
+    afterwards (yt-dlp resumes the .part file). Finished files land in the cache folder like
+    any played song, so the app's cache rules apply to them.
+    """
+
+    WAIT_SECONDS = 1.0
+
+    def __init__(self, service: StreamService) -> None:
+        self._service = service
+        self._lock = threading.Lock()
+        self._pending: list[tuple[str, str, str]] = []  # (dest_dir, source_id, basename)
+        self._current: tuple[str, str, str] | None = None
+        self._stream: Stream | None = None
+        self._worker: threading.Thread | None = None
+        self._generation = 0  # bumped by cancel(): the worker drops what it was doing
+        self._done = 0
+        self._failed = 0
+
+    def add(self, dest_dir: str, items: list[tuple[str, str]]) -> None:
+        with self._lock:
+            if not self._pending and self._current is None:
+                self._done = self._failed = 0  # a new batch
+            queued = {(d, b) for d, _, b in self._pending} | ({(self._current[0], self._current[2])} if self._current else set())
+            for source_id, basename in items:
+                if (dest_dir, basename) not in queued and not find_complete(dest_dir, basename):
+                    self._pending.append((dest_dir, source_id, basename))
+                    queued.add((dest_dir, basename))
+            if self._pending and (self._worker is None or not self._worker.is_alive()):
+                self._worker = threading.Thread(target=self._run, name="downloads", daemon=True)
+                self._worker.start()
+
+    def cancel(self) -> None:
+        with self._lock:
+            self._pending.clear()
+            self._generation += 1
+            stream = self._stream
+        if stream is not None:
+            stream.cancelled.set()
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "pending": len(self._pending) + (1 if self._current else 0),
+                "done": self._done,
+                "failed": self._failed,
+            }
+
+    def _run(self) -> None:
+        while True:
+            with self._lock:
+                if not self._pending:
+                    self._worker = None
+                    return
+                item = self._current = self._pending.pop(0)
+                generation = self._generation
+            outcome = self._download(item, generation)
+            with self._lock:
+                self._current = self._stream = None
+                if generation != self._generation:
+                    continue  # cancelled
+                if outcome == "done":
+                    self._done += 1
+                elif outcome == "interrupted":
+                    self._pending.insert(0, item)  # playback needed the network: try again after
+                else:
+                    self._failed += 1
+
+    def _cancelled(self, generation: int) -> bool:
+        with self._lock:
+            return generation != self._generation
+
+    def _download(self, item: tuple[str, str, str], generation: int) -> str:
+        dest_dir, source_id, basename = item
+        server = self._service.server()
+        while self._service._is_busy(server):
+            if self._cancelled(generation):
+                return "cancelled"
+            time.sleep(self.WAIT_SECONDS)
+        if find_complete(dest_dir, basename):
+            return "done"  # played (and so downloaded) in the meantime
+        try:
+            stream, _, _ = self._service._start_download(server, source_id, dest_dir, basename)
+        except Exception as e:
+            print(f"downloads: {basename}: {e}", file=sys.stderr)
+            return "failed"
+        with self._lock:
+            self._stream = stream
+        if self._cancelled(generation):
+            stream.cancelled.set()
+        while not stream.complete.wait(self.WAIT_SECONDS):
+            if stream.error is not None:  # the download thread has finished, without the song
+                break
+        if stream.complete.is_set():
+            return "done"
+        return "interrupted" if stream.cancelled.is_set() else "failed"

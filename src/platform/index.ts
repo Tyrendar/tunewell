@@ -15,6 +15,8 @@ export const platform = {
   hasKeyboardShortcuts: !isAndroid,
   /** Desktop: the cache folder can be moved (Android keeps it in app storage). */
   canChooseCacheLocation: !isAndroid,
+  /** Android: download playlists for offline listening, and mark downloaded songs. */
+  hasOfflineDownloads: isAndroid,
   /** Desktop: a notification per song. Android shows the media notification instead. */
   hasSongNotifications: !isAndroid,
   /** Name of the OS for "follow the system theme". */

@@ -321,6 +321,14 @@ pub trait MusicSource: Send + Sync {
     /// wait for them. Best-effort; the default does nothing.
     fn warm_up(&self) {}
 
+    /// Downloading songs for offline listening in the background, one at a time and only
+    /// while playback isn't using the network: `action` "add" (with `params`
+    /// `{dest_dir, items: [{source_id, basename}]}`), "status" or "cancel". Answers
+    /// `{pending, done, failed}`; the default can't download ahead.
+    fn downloads(&self, _action: &str, _params: serde_json::Value) -> Result<serde_json::Value, SourceError> {
+        Err(SourceError::new(ErrorCode::Unavailable, "this music source can't download songs ahead"))
+    }
+
     /// Updating the source's downloader without a new app version (the Android app):
     /// `action` is "status", "check", "auto" (check if not done today) or "revert".
     /// Answers the update status; the default has no updater.

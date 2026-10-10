@@ -32,5 +32,6 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "playlist_cancel": lambda job_id: playlists.cancel(job_id),
         "open_stream": streams.open_stream,
         "prefetch": streams.prefetch,
+        "downloads": streams.downloads,
         "updates": updates.handle,
     }
