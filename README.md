@@ -1,127 +1,208 @@
 # Tunewell
 
-Personal Windows desktop music player. Tauri 2 + React 19 + TypeScript + Vite + Tailwind 4.
+A personal music player for **Windows** and **Android**, playing music from YouTube Music.
+One codebase: a React UI and a Rust core (library, playlists, cache) shared by both apps,
+with a small Python service (ytmusicapi + yt-dlp) that finds and downloads the audio.
 
-Current milestone: **Search with filters** (All / Songs / Artists / Albums / Playlists; open public playlists and albums). Also: recommendations, New releases, YouTube playlists, artist pages, Spotify import from CSV. Testing: docs/TESTING.md; limits: docs/KNOWN_ISSUES.md. Play a search result (hover + play, double-click, or Enter); right-click or ⋯ for Play next / Add to queue.
+Tauri 2 · React 19 · TypeScript · Vite · Tailwind 4 · Rust · SQLite · Python 3
 
-## Prerequisites (Windows)
+This repository is private and the app is for personal use: it relies on unofficial
+YouTube interfaces and isn't distributed.
 
-Check first: `npm run check-env` (works from cmd or PowerShell)
+## Features
 
-- Node.js 20+ (22 LTS recommended)
-- Rust stable, MSVC toolchain (`rustup default stable-msvc`)
+**Both apps**
+
+- **Search** songs, artists, albums and playlists (filters: All / Songs / Artists / Albums / Playlists),
+  or paste a YouTube link.
+- **Artist pages:** popular songs, albums, singles & EPs, songs they appear on, similar artists.
+  **Follow** artists: their new releases are checked in the background and shown first under
+  *New releases*, with a badge until you've seen them.
+- **Home:** recently played, plus recommendations built locally from your listening (plays,
+  completion, skips, favorites, playlist additions): recommended for you, discover, rediscover,
+  new releases and trending.
+- **Library:** recently played, recently added and most played; **History** of every listen.
+- **Playlists:** create, rename, reorder (drag, or Alt+↑/↓ on Windows), search inside a
+  playlist, sort (custom order, most listened, recently played, title; downloaded first/last
+  on Android), and **recommended songs** at the bottom to add with one tap.
+  **Favorites** works like a playlist and is shown first among them.
+- **Import** a public YouTube playlist (and update it later), or a Spotify playlist from an
+  exported CSV file.
+- **Queue:** play next, add to queue, reorder, shuffle and repeat. Shuffle plays every song once
+  before repeating any, songs not heard in the last week first, and reshuffles each round on repeat.
+- **Cache:** every played song is kept for offline replay, with a size limit and expiry;
+  favorites and songs in playlists you use are protected (details below).
+- Light / dark / system theme; the queue and playback position are restored at startup.
+
+**Windows**
+
+- Sidebar and player bar layout, Windows media controls and media keys, song-change
+  notifications, tray icon (minimize to tray), keyboard shortcuts (Space, Ctrl+←/→, Ctrl+↑/↓).
+- Choose where the cache is kept.
+
+**Android**
+
+- Phone layout: bottom tabs, mini player, full-screen player.
+- Background playback with notification and lock-screen controls, headset and Bluetooth
+  buttons, audio focus (pauses for calls and other apps; unplugging headphones pauses).
+- **Download** whole playlists (or Favorites) for offline listening; downloaded songs are marked.
+- The YouTube downloader (yt-dlp) updates itself without a new APK.
+- Back closes overlays, then returns to earlier pages; at the start it sends the app to the
+  background instead of closing it, so music keeps playing.
+
+## How it fits together
+
+| Part | Windows | Android |
+|---|---|---|
+| UI | React in WebView2: sidebar + player bar | the same React UI in Android's WebView: tabs + mini player (`src/components/mobile`) |
+| Core | Rust (`src-tauri/src`): SQLite library, playlists, cache, settings | the same Rust code |
+| Music service (`services/tunewell_source`) | Python child processes, from `services/.venv` | Python embedded in the app (Chaquopy) |
+| yt-dlp's JavaScript runtime | Node.js on PATH | QuickJS-ng, built from `src-tauri/android/quickjs` |
+| Playback | WebView `<audio>` | ExoPlayer (Media3) in a media service |
+| Media controls | Windows media session, tray | notification, lock screen, headset/Bluetooth |
+
+Only `services/` knows about YouTube (plus artwork sizes in `src-tauri/src/source/youtube.rs`).
+Songs stream while they download: the music service serves the growing file from a local
+server on `127.0.0.1` (random port, unguessable per-song links), and the finished file stays
+in the cache. Platform differences live in `src/platform/` (UI) and
+`#[cfg(target_os = "android")]` (Rust). More on the Android app: [docs/ANDROID.md](docs/ANDROID.md).
+
+## Windows
+
+### Prerequisites
+
+Check with `npm run check-env` (cmd or PowerShell).
+
+- Node.js 22 LTS (20+ builds the UI; yt-dlp needs Node 22+ on PATH to solve YouTube's
+  playback challenges)
+- Rust stable with the MSVC toolchain (`rustup default stable-msvc`)
 - Visual Studio 2022 Build Tools with "Desktop development with C++"
 - WebView2 Runtime (preinstalled on Windows 11)
-- Python 3.10+ (for the music-source service)
-- Node.js 22+ on PATH (yt-dlp uses it to solve YouTube's playback challenges)
+- Python 3.10+ for the music service
 
-## Run
+### Run
 
 ```powershell
 npm install
 npm run setup:python   # creates/updates services\.venv (re-run after pulling changes)
-npm run tauri dev      # first run compiles Rust deps: several minutes, later runs are fast
+npm run tauri dev      # first run compiles the Rust dependencies (several minutes)
 ```
 
-`npm run dev` runs the UI alone in a browser at http://localhost:1420 (no native window).
+`npm run dev` runs the UI alone in a browser at http://localhost:1420 (no native window, no music service).
+
+`npm run tauri build` makes an NSIS installer under `src-tauri/target/release/bundle/nsis/`.
+The Windows app finds the music service in this repository's `services/.venv` (or
+`TUNEWELL_PYTHON`), so it runs on the machine that has this checkout; it isn't a
+self-contained installer for other PCs.
+
+### Keeping YouTube working
+
+YouTube changes from time to time. If search or playback breaks, update the libraries:
+
+```powershell
+services\.venv\Scripts\python -m pip install -U ytmusicapi "yt-dlp[default]"
+```
+
+then pin the new versions in `services/requirements.txt` (and `services/requirements-android.txt`
+for the next APK). `npm run diagnose:network` checks proxies and which servers are reachable
+when playback fails; `npm run diagnose:audio` checks which YouTube player and network path can stream a song.
+
+## Android
+
+The full setup and its pitfalls are in [docs/ANDROID.md](docs/ANDROID.md). In short:
+
+- Android Studio with SDK platform 37 and the NDK; `JAVA_HOME` (Android Studio's `jbr`),
+  `ANDROID_HOME` and `NDK_HOME` set
+- `rustup target add aarch64-linux-android x86_64-linux-android`
+- Windows Developer Mode on (Tauri links the Rust library into the Android project)
+- Python 3.13 on the build machine (Chaquopy uses it to prepare the app's packages)
+
+```powershell
+npx tauri android build --apk --split-per-abi --target aarch64 --target x86_64
+```
+
+The phone APK is `src-tauri/gen/android/app/build/outputs/apk/arm64/release/app-arm64-release.apk`
+(about 23 MB; `x86_64` is for the emulator). 64-bit phones only: the embedded Python has no
+32-bit builds. Install it by copying it to the phone (allow installing from that app), or
+`adb install -r <apk>`. Without `src-tauri/gen/android/keystore.properties` (git-ignored),
+release APKs are signed with the debug key: fine for your own phone, not for publishing.
+Installing a build signed with a different key requires uninstalling the old app first (which
+deletes its library).
+
+The phone needs to reach YouTube (a VPN where YouTube is blocked). The yt-dlp version in use
+is shown in Settings > Troubleshooting, which can check for an update or go back to the
+built-in version.
+
+## Data and cache
+
+| | Windows | Android |
+|---|---|---|
+| Library database | `%APPDATA%\com.personal.tunewell\tunewell.db` | app-private storage |
+| Cache | `%LOCALAPPDATA%\com.personal.tunewell\audio`, or a `Tunewell cache` folder in a location chosen in Settings | `/data/user/0/com.personal.tunewell/audio` (no storage permission needed) |
+| Logs | `%LOCALAPPDATA%\com.personal.tunewell\logs\tunewell.log` | app-private storage |
+
+Logs are shown in Settings > Troubleshooting (at most 3 files of 1 MB; each failed song is
+logged with its reason, including the music service's messages).
+
+Cache rules (Settings > Storage): songs not played for a while (default 1 month) are removed,
+except favorites and songs in playlists played or edited in the last 3 months. Over the size
+limit (default 2 GB), unprotected songs played longest ago go first, protected ones only as a
+last resort. A cached file that fails to play is downloaded again. Files are named after the
+song, e.g. `Karma Police - Radiohead [youtube-nbCOAPR33ME].webm`; cache operations only ever
+touch files ending in `[<source>-<id>].<ext>` (or the older `<source>-<id>.<ext>`) and their
+`.part` downloads.
+
+The database is created and migrated at startup. To change the schema, add
+`src-tauri/migrations/000N_name.sql` and append it to the list in
+`src-tauri/src/db/migrations.rs`; never edit a migration that has shipped.
 
 ## Checks
 
 ```powershell
 npm run typecheck      # TypeScript
-npm run build          # frontend production build
-npm test               # UI (Vitest) + Python + Rust tests (offline)
+npm run build          # UI production build
+npm test               # UI (Vitest) + Python + Rust tests, offline
 npm run test:coverage  # UI and Python tests with coverage reports
-npm run test:live      # real YouTube search through the full Rust -> Python chain (needs internet)
+npm run test:live      # real YouTube through the full Rust -> Python chain (needs internet)
 npm run source:search -- "Radiohead"   # try the Python service by hand
 ```
 
-If YouTube changes something and search or playback breaks, update the libraries first:
-`services\.venv\Scripts\python -m pip install -U ytmusicapi "yt-dlp[default]"`, then pin the
-new versions in `services/requirements.txt`.
+Database speed on a generated large library (20,000 songs, 100,000 listens):
+`cd src-tauri && cargo test --lib perf -- --ignored --nocapture`. Each song's start time is
+logged, e.g. `[perf] "Karma Police" started 108 ms after it was requested`.
 
-Playback streams while the track downloads: the audio service serves the growing file from a
-local server on `127.0.0.1` (random port, unguessable per-track links). Finished files form the
-cache (default `%LOCALAPPDATA%\com.personal.tunewell\audio`, or a `Tunewell cache` folder inside
-a location chosen in Settings). Every played song is cached. Songs not played for a while (default
-1 month) are removed, except songs in playlists played or edited in the last 3 months. Over the
-size limit (default 2 GB), unprotected songs played longest ago go first, protected ones only as a
-last resort. A cached file that fails to play is deleted and downloaded again.
-Files are named after the song, e.g. `Karma Police - Radiohead [youtube-nbCOAPR33ME].webm`; the
-bracketed part keeps names unique and marks the file as the app's. Cache operations only ever
-touch files ending in `[<source>-<id>].<ext>` (or the older `<source>-<id>.<ext>`), plus their
-`.part` downloads.
-
-If playback fails, `npm run diagnose:network` checks proxies, server reachability (including
-YouTube's fallback servers) and which network path each connection uses.
-
-## Data
-
-The library database is `%APPDATA%\com.personal.tunewell\tunewell.db`, created and migrated
-automatically at startup. To change the schema, add `src-tauri/migrations/000N_name.sql` and
-append it to the list in `src-tauri/src/db/migrations.rs`; never edit a shipped migration.
+Manual test steps: [docs/TESTING.md](docs/TESTING.md). Known limits: [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 ## Structure
 
 ```text
-src/
-  App.tsx                 shell: sidebar | main, player bar pinned below
-  navigation.ts           view ids + sidebar items (state-based, no router)
-  components/layout/      Sidebar, PlayerBar
-  components/ui/          Artwork, Slider, PageHeader, EmptyState, icons
-  views/                  Home, Search, Favorites, Playlists, History, Settings
-  player/                 AudioPlayer service (load/play/pause/seek/volume) + tests
-  sources/                MusicSource interface for the UI + Tauri-backed implementation
-  search/                 search state (debounce, latest-wins) + tests
-  queue/                  queue model (pure, list + cursor), controller wiring it to the player,
-                          recovery (skip/retry policy), persistence (save/restore), tests
-  library/                library API, play tracker (what counts as a play, history updates), library store, tests
-  history/                paged history store, tests
-  recommendations/        taste profile, engine (candidates, ranking, sections), store (saved, refreshed 12-hourly)
-  artists/                artist store (pages and albums from the music source, kept 10 min), tests
-  import/                 playlist import: CSV + Spotify export reader (the only Spotify code), matcher, session
-  cache/                  cache settings API
-  settings/               settings store (mirrors the Rust list), theme, startup settings, tests
-  system/                 media session (Windows media controls, media keys), title, notifications,
-                          keyboard shortcuts, tray actions; each part optional and independent
-  components/settings/    Playback, Storage and Application sections, shared controls
-  favorites/              favorites API + store (instant hearts, ordered saves), tests
-  playlists/              playlists API + store (optimistic edits), add-to-playlist picker, tests
-  components/playlists/   cover mosaic, add-to-playlist dialog
-  components/tracks/      shared track list (search, library)
-  components/queue/       queue panel (drag to reorder)
-  components/search/      results list (keyboard-selectable) and loading skeleton
-  lib/format.ts           duration formatting
+src/                         React UI (shared by Windows and Android)
+  App.tsx, navigation.ts     shell and pages (state-based, no router)
+  platform/                  Windows/Android differences, Android back button
+  views/                     Home, Search, Library, Playlists, Playlist, Favorites, History,
+                             New releases, Artist, Album/playlist, Import, Settings
+  components/                layout (sidebar, player bar), mobile (tabs, mini/full player),
+                             tracks (shared song list), playlists, home shelves, queue, ui
+  player/                    audio player (WebView) and native player bridge (Android)
+  queue/                     queue model, controller, shuffle, recovery, saving, prefetch
+  library/ history/          library API, what counts as a play, history
+  playlists/ favorites/      stores with instant (optimistic) edits
+  artists/                   artist pages, followed artists and their new releases
+  recommendations/           taste profile, ranking engine, saved/refreshed recommendations
+  search/ import/ cache/     search state, playlist import, cache and offline downloads
+  settings/ system/          settings, theme; media session, notifications, shortcuts, tray
 src-tauri/
-  migrations/             SQL schema migrations, applied in order
-  src/db/                 connection + migration runner, models, one repository per table group
-  src/source/             MusicSource trait, generic sidecar client, YouTube implementation
-  src/audio.rs            asks the source for a stream; only local stream URLs reach the player
-  src/cache.rs            CacheManager: index, size limit (LRU), location, clear, repair
-  src/source/youtube.rs   also: artwork sizes (the only code that knows YouTube image URLs)
-  src/settings.rs         key/value settings
-  src/tray.rs             tray icon and menu, minimize to tray, window title
-  src/library.rs          library + favorites operations behind the commands
-  src/playlists.rs        playlist operations behind the commands
-  src/commands.rs         Tauri commands called by the UI
-  src/lib.rs              app setup: database + source registered at startup
-  test-fixtures/          scripted fake service for Rust tests
-services/                 Python music-source service (the only YouTube-specific code)
-  tunewell_source/        protocol loop, YouTube Music adapter, yt-dlp fetcher, stream server
-  tools/                  diagnose_audio.py, diagnose_network.py
-  tests/                  adapter and protocol tests (no network)
-scripts/check-env.ps1     environment check (Step 0)
+  src/                       Rust core: commands, db/ (one repository per table group),
+                             cache, library, playlists, recommendation signals, tray,
+                             source/ (MusicSource trait, desktop sidecar, Android bridge),
+                             native_player.rs (Android player and system bars)
+  migrations/                SQL migrations, applied in order
+  android/quickjs/           QuickJS-ng sources (yt-dlp's JavaScript runtime on Android)
+  gen/android/               Android project: Kotlin (player service, Python bridge), Gradle
+services/                    Python music service (the YouTube-specific code)
+  tunewell_source/           protocol, YouTube Music adapter, yt-dlp download and stream
+                             server, offline download queue, yt-dlp updater (Android)
+  tests/  tools/             tests (no network); network and audio diagnostics
+scripts/                     environment check, Python setup
+docs/                        Android, testing, known issues
 ```
-
-## Troubleshooting
-
-Logs: `%LOCALAPPDATA%\com.personal.tunewell\logs\tunewell.log` (also shown in Settings > Troubleshooting).
-At most 3 files of 1 MB. Each failed song is logged with its reason; the music service's own
-messages are included.
-
-## Performance checks
-
-- Database speed on a large generated library (20,000 songs, 100,000 listens):
-  `cd src-tauri && cargo test --lib perf -- --ignored --nocapture`
-- Each song's start time is logged, e.g. `[perf] "Karma Police" started 108 ms after it was
-  requested`; for a song that follows automatically this is the gap between songs.

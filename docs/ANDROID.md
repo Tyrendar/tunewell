@@ -44,7 +44,8 @@ for testing, not for publishing.
 - Google's Maven repository is blocked from this network; Gradle falls back to the
   `maven.myket.ir` mirror (`build.gradle.kts`, `buildSrc/build.gradle.kts`).
 - The emulator can't reach YouTube directly (TLS is reset). Start it through the PC's proxy:
-  `emulator -avd Medium_Phone_API_37.0 -http-proxy http://127.0.0.1:55111`.
+  `emulator -avd Medium_Phone_API_37.0 -http-proxy http://<proxy>`, with the address from
+  Windows' proxy settings (it changes when the VPN restarts).
   A phone needs its own VPN.
 
 ## Keeping yt-dlp working
@@ -64,5 +65,5 @@ the built-in copy (`services/requirements-android.txt`).
 - Between songs the native player is paused, not stopped: Android won't let a background
   app restart a stopped media service, so the next song couldn't start with the screen off.
 - Songs are cached in the app's private storage (`/data/user/0/com.personal.tunewell/audio`),
-  with the same size limit, expiry and playlist protection as Windows. No storage permission
+  with the same size limit, expiry and protection (favorites, playlists in use) as Windows. No storage permission
   is needed; the location can't be changed on Android.
