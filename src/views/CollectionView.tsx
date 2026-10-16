@@ -16,6 +16,7 @@ import { playlistsStore } from "../playlists/usePlaylists";
 import { queue } from "../queue/useQueue";
 import { toSourceError } from "../sources/tauriSource";
 import type { ArtistRef, PlaylistPreview, SourceTrack } from "../sources/types";
+import { buttonRow } from "../components/ui/buttonRow";
 
 interface Loaded {
   title: string;
@@ -145,7 +146,7 @@ export function CollectionView({ collection, onNavigate }: ViewProps) {
             </p>
           )}
           {data?.description && <p className="mt-2 line-clamp-2 max-w-2xl text-sm text-muted">{data.description}</p>}
-          <div className="mt-5 flex flex-wrap items-center gap-3">
+          <div className={`mt-5 ${buttonRow} items-center gap-3`}>
             <button
               type="button"
               disabled={!data || data.tracks.length === 0}

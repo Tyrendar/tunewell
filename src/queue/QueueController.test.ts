@@ -149,12 +149,38 @@ describe("QueueController", () => {
     expect(player.calls).toEqual(["load a", "load x"]);
   });
 
-  it("shuffle-all turns shuffle on and starts somewhere in the list", () => {
+  it("shuffle-all turns shuffle on and plays the whole list in a random order", () => {
     const { q } = setup(); // random() = 0.5
     q.playAll(["p", "q", "r", "s"].map(track), { shuffle: true });
     expect(q.getState().shuffle).toBe(true);
-    expect(now(q)).toBe("r"); // floor(0.5 * 4) = 2
-    expect([...next(q)].sort()).toEqual(["p", "q", "s"]);
+    expect([now(q), ...next(q)].sort()).toEqual(["p", "q", "r", "s"]);
+  });
+
+  it("shuffle plays songs not heard recently first, and what was just heard last", () => {
+    const heard: Record<string, number> = { p: 300, r: 100, s: 200 };
+    const q = new QueueController(new FakePlayer(), () => 0.5, (t) => heard[t.sourceId]);
+    q.playAll(["p", "q", "r", "s", "t"].map(track), { shuffle: true });
+    const order = [now(q), ...next(q)];
+    expect(order.slice(0, 2).sort()).toEqual(["q", "t"]); // not heard recently
+    expect(order.slice(3)).toEqual(["s", "p"]); // the most recently heard, least recent first
+  });
+
+  it("a repeated shuffled queue gets a new order each round, starting with what was heard longest ago", () => {
+    const heard: Record<string, number> = {};
+    let clock = 0;
+    const player = new FakePlayer();
+    const q = new QueueController(player, Math.random, (t) => heard[t.sourceId]);
+    q.setRepeat("queue");
+    q.playAll(["a", "b", "c", "d"].map(track), { shuffle: true });
+    const round1 = [now(q), ...next(q)];
+    for (let i = 0; i < 4; i++) {
+      heard[now(q)!] = ++clock;
+      q.next();
+    }
+    const round2 = [now(q), ...next(q)];
+    expect([...round2].sort()).toEqual(["a", "b", "c", "d"]);
+    expect(round2.slice(2)).toEqual(round1.slice(2)); // the newer half keeps last round's order...
+    expect(round2.at(-1)).toBe(round1.at(-1)); // ...so the song just heard comes last
   });
 
   it("play all after shuffle-all plays in order again only if shuffle was turned off", () => {

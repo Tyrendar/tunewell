@@ -2,12 +2,15 @@ import { useEffect, useState } from "react";
 import { TrackList, TrackListSkeleton } from "../components/tracks/TrackList";
 import { TrackArtwork } from "../components/ui/Artwork";
 import { EmptyState } from "../components/ui/EmptyState";
-import { AlertIcon, PlayIcon, ShuffleIcon } from "../components/ui/icons";
+import { AlertIcon, FollowIcon, FollowingIcon, PlayIcon, ShuffleIcon } from "../components/ui/icons";
+import { toast } from "../lib/toasts";
+import { followStore, useFollowing } from "../artists/followStore";
 import { artistStore, useArtistState } from "../artists/artistStore";
 import type { ViewProps } from "../navigation";
 import { playerActions, usePlayerState } from "../player/usePlayer";
 import { queue } from "../queue/useQueue";
-import type { Release, SourceTrack } from "../sources/types";
+import type { ArtistPage, Release, SourceTrack } from "../sources/types";
+import { buttonRow } from "../components/ui/buttonRow";
 
 const POPULAR_SHOWN = 5;
 
@@ -88,7 +91,7 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
               {moreAbout ? "Less" : "More"}
             </button>
           )}
-          <div className="mt-5 flex flex-wrap items-center gap-3">
+          <div className={`mt-5 ${buttonRow} items-center gap-3`}>
             <button
               type="button"
               disabled={page.popular.length === 0}
@@ -105,6 +108,7 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
             >
               <ShuffleIcon size={16} /> Shuffle
             </button>
+            <FollowButton page={page} />
           </div>
         </div>
       </header>
@@ -239,5 +243,32 @@ function Releases({ releases, open, onToggle }: { releases: Release[]; open: str
         </div>
       )}
     </>
+  );
+}
+
+/** Follow / Following: followed artists' new releases show under New releases. */
+function FollowButton({ page }: { page: ArtistPage }) {
+  const following = useFollowing().artists.some((a) => a.id === page.id);
+  useEffect(() => {
+    void followStore.load();
+  }, []);
+  return (
+    <button
+      type="button"
+      aria-pressed={following}
+      onClick={() => {
+        if (following) {
+          void followStore.unfollow(page.id);
+        } else {
+          void followStore.follow(page);
+          toast.show(`Following ${page.name}. Their new music shows under New releases.`);
+        }
+      }}
+      className={`inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-medium transition-colors
+        ${following ? "border-brass text-brass" : "border-line hover:border-text"}`}
+    >
+      {following ? <FollowingIcon size={16} /> : <FollowIcon size={16} />}
+      {following ? "Following" : "Follow"}
+    </button>
   );
 }

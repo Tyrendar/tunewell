@@ -8,6 +8,7 @@ import { libraryStore, useLibraryState } from "../library/useLibrary";
 import { toSourceTrack, type LibraryTrack, type LibraryViewId } from "../library/types";
 import { playerActions, usePlayerState } from "../player/usePlayer";
 import { queue } from "../queue/useQueue";
+import { buttonRow } from "../components/ui/buttonRow";
 
 const TABS: {
   id: TabId;
@@ -79,7 +80,7 @@ export function LibraryView() {
     <>
       <PageHeader title="Library" />
 
-      <div role="tablist" aria-label="Library views" onKeyDown={onTabKeyDown} className="mb-6 flex gap-2">
+      <div role="tablist" aria-label="Library views" onKeyDown={onTabKeyDown} className={`mb-6 ${buttonRow} gap-2`}>
         {TABS.map((t) => (
           <button
             key={t.id}

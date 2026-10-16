@@ -6,12 +6,15 @@ import { connectPersistence, parseSaved, restorePlayback } from "../queue/persis
 import { connectPrefetch } from "../queue/prefetch";
 import { connectRecovery } from "../queue/recovery";
 import { queue } from "../queue/useQueue";
+import { recentPlays } from "../queue/recentPlays";
+import { libraryApi } from "../library/libraryApi";
 import { settingsStore, type Settings } from "./settingsStore";
 import { applyStartupSettings, rememberQueueModes } from "./startup";
 import { applyTheme } from "./theme";
 
 /** Puts back the queue and position from the last run (shown, not loaded). */
 async function restoreLastSession() {
+  void recentPlays.load(libraryApi.history);
   try {
     const saved = parseSaved(await invoke("state_get", { key: "playback" }));
     if (saved) restorePlayback(saved, queue, player);

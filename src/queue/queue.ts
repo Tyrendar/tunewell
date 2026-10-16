@@ -52,18 +52,30 @@ export function addToQueue(s: QueueState, item: QueueItem): QueueState {
   return s.index < 0 ? { ...next, index: next.items.length - 1 } : next;
 }
 
+/** When a song was last heard, if recently (shuffle plays those last). */
+export type LastHeard = (track: SourceTrack) => number | undefined;
+
 /**
  * Play a whole list (e.g. "Play all"): replaces "up next" with the list, starting
  * at `start`. The current item moves to history, so Previous still works.
- * With shuffle on, the starting item plays first and the rest are shuffled.
+ * With shuffle on, the starting item plays first and the rest are shuffled; with no
+ * `start`, the whole list is shuffled (a song not heard recently comes first).
  */
-export function playList(s: QueueState, list: QueueItem[], start = 0, random: () => number = Math.random): QueueState {
+export function playList(
+  s: QueueState,
+  list: QueueItem[],
+  start: number | null = 0,
+  random: () => number = Math.random,
+  lastHeard?: LastHeard,
+): QueueState {
   if (list.length === 0) return s;
-  const first = clamp(start, 0, list.length - 1);
+  const first = clamp(start ?? 0, 0, list.length - 1);
   const head = s.index < 0 ? [] : s.items.slice(0, s.index + 1);
-  const ordered = s.shuffle
-    ? [list[first], ...shuffled([...list.slice(0, first), ...list.slice(first + 1)], random)]
-    : list.slice(first);
+  const ordered = !s.shuffle
+    ? list.slice(first)
+    : start === null
+      ? shuffleFresh(list, random, lastHeard)
+      : [list[first], ...shuffleFresh([...list.slice(0, first), ...list.slice(first + 1)], random, lastHeard, [list[first]])];
   return {
     ...s,
     items: [...head, ...ordered],
@@ -120,12 +132,14 @@ export function clearUpcoming(s: QueueState): QueueState {
 }
 
 /** Shuffle "up next" (on), or restore its original order (off). */
-export function setShuffle(s: QueueState, on: boolean, random: () => number = Math.random): QueueState {
+export function setShuffle(s: QueueState, on: boolean, random: () => number = Math.random, lastHeard?: LastHeard): QueueState {
   if (on === s.shuffle) return s;
   const head = s.index < 0 ? [] : s.items.slice(0, s.index + 1);
   const next = upcoming(s);
   if (on) {
-    return { ...s, shuffle: true, items: [...head, ...shuffled(next, random)], unshuffledOrder: s.items.map((i) => i.uid) };
+    const playing = current(s);
+    const items = [...head, ...shuffleFresh(next, random, lastHeard, playing ? [playing] : [])];
+    return { ...s, shuffle: true, items, unshuffledOrder: s.items.map((i) => i.uid) };
   }
   // Original order for items that existed before shuffling; items added since keep their relative order at the end.
   const rank = new Map(s.unshuffledOrder.map((uid, i) => [uid, i]));
@@ -179,6 +193,31 @@ function insertAt(s: QueueState, item: QueueItem, at: number): QueueState {
     unshuffledOrder: s.shuffle ? [...s.unshuffledOrder, item.uid] : s.unshuffledOrder,
   };
 }
+
+/**
+ * Shuffle order that gets through every song before repeating any:
+ *  1. songs not heard in the last week, in random order;
+ *  2. songs heard recently: the older half in random order, then the newer half,
+ *     least recently heard first (what you just heard comes last);
+ *  3. second copies of a song listed twice (or already playing, `before`), at the very end.
+ */
+export function shuffleFresh(list: QueueItem[], random: () => number, lastHeard?: LastHeard, before: QueueItem[] = []): QueueItem[] {
+  const seen = new Set(before.map((i) => trackId(i.track)));
+  const unique: QueueItem[] = [];
+  const repeats: QueueItem[] = [];
+  for (const item of shuffled(list, random)) {
+    const id = trackId(item.track);
+    (seen.has(id) ? repeats : unique).push(item);
+    seen.add(id);
+  }
+  const heardAt = new Map(unique.map((i) => [i.uid, lastHeard?.(i.track)]));
+  const fresh = unique.filter((i) => heardAt.get(i.uid) === undefined);
+  const heard = unique.filter((i) => heardAt.get(i.uid) !== undefined).sort((a, b) => heardAt.get(a.uid)! - heardAt.get(b.uid)!);
+  const older = heard.slice(0, Math.floor(heard.length / 2));
+  return [...fresh, ...shuffled(older, random), ...heard.slice(older.length), ...repeats];
+}
+
+const trackId = (t: SourceTrack) => `${t.source}:${t.sourceId}`;
 
 /** Fisher-Yates with an injectable random source (tests pass a seeded one). */
 function shuffled<T>(list: T[], random: () => number): T[] {

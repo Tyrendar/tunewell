@@ -69,7 +69,20 @@ export function TrackShelf({ title, subtitle, tracks, action }: { title: string;
 }
 
 /** Albums / singles as tiles; clicking one plays it. */
-export function ReleaseShelf({ title, subtitle, releases, action }: { title: string; subtitle?: string; releases: ReleaseItem[]; action?: ReactNode }) {
+export function ReleaseShelf({
+  title,
+  subtitle,
+  releases,
+  action,
+  isNew,
+}: {
+  title: string;
+  subtitle?: string;
+  releases: ReleaseItem[];
+  action?: ReactNode;
+  /** Releases to mark "New". */
+  isNew?: (r: ReleaseItem) => boolean;
+}) {
   const [loading, setLoading] = useState<string | null>(null);
   if (releases.length === 0) return null;
   const play = async (r: ReleaseItem) => {
@@ -92,6 +105,9 @@ export function ReleaseShelf({ title, subtitle, releases, action }: { title: str
             <div className="relative">
               <TrackArtwork track={{ sourceId: r.id, artworkUrl: r.artworkUrl }} size="large" className="w-full rounded-lg" />
               <PlayBadge visible={loading === r.id} pause={false} />
+              {isNew?.(r) && (
+                <span className="absolute left-2 top-2 rounded-full bg-brass px-2 py-0.5 text-[11px] font-semibold text-brass-ink">New</span>
+              )}
             </div>
             <p className="mt-3 truncate text-sm font-medium">{r.title}</p>
           </button>

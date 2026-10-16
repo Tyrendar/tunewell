@@ -98,7 +98,7 @@ export function StorageSettings() {
           />
         </label>
         <p className="mt-2 text-xs text-muted">
-          Songs in playlists you've played or edited in the last {Math.round(info.playlistInUseDays / 30)} months stay
+          Your favorites, and songs in playlists you've played or edited in the last {Math.round(info.playlistInUseDays / 30)} months, stay
           cached, and are removed for space only if nothing else is left.
           {info.protectedCount > 0 &&
             ` Right now that's ${info.protectedCount} ${info.protectedCount === 1 ? "song" : "songs"} (${formatBytes(info.protectedBytes)}).`}

@@ -23,6 +23,13 @@ pub fn remove(conn: &Connection, track_id: i64) -> Result<bool> {
     Ok(conn.execute("DELETE FROM favorites WHERE track_id = ?1", [track_id])? > 0)
 }
 
+/// Every favorite song's id (the cache keeps them like songs of a playlist in use).
+pub fn track_ids(conn: &Connection) -> Result<std::collections::HashSet<i64>> {
+    let mut stmt = conn.prepare("SELECT track_id FROM favorites")?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 pub fn is_favorite(conn: &Connection, track_id: i64) -> Result<bool> {
     Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM favorites WHERE track_id = ?1)", [track_id], |r| r.get(0))?)
 }

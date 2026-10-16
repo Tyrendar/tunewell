@@ -5,6 +5,7 @@ import { playerActions, usePlayerState } from "../../player/usePlayer";
 import { upcoming } from "../../queue/queue";
 import { queue, useQueueState } from "../../queue/useQueue";
 import { useBackToClose } from "../../platform/backHistory";
+import { useNewReleaseCount } from "../../artists/followStore";
 import { ArtistLinks } from "../artists/ArtistLinks";
 import { describeError } from "../layout/PlayerBar";
 import { QueuePanel } from "../queue/QueuePanel";
@@ -50,6 +51,7 @@ export function MobileShell({ active, onNavigate, mainRef, children }: MobileShe
   useBackToClose(moreOpen, () => setMoreOpen(false));
 
   const moreActive = MORE.some((m) => m.id === active);
+  const newReleases = useNewReleaseCount();
 
   return (
     <div className="flex h-full flex-col">
@@ -65,6 +67,7 @@ export function MobileShell({ active, onNavigate, mainRef, children }: MobileShe
         <TabButton
           item={{ id: "settings", label: "More", icon: MoreIcon }}
           active={moreActive || moreOpen}
+          dot={newReleases > 0}
           onClick={() => setMoreOpen(true)}
         />
       </nav>
@@ -86,6 +89,7 @@ export function MobileShell({ active, onNavigate, mainRef, children }: MobileShe
                   >
                     <Icon size={22} />
                     {item.label}
+                    {item.id === "new" && newReleases > 0 && <NewBadge count={newReleases} />}
                   </button>
                 </li>
               );
@@ -105,7 +109,7 @@ export function MobileShell({ active, onNavigate, mainRef, children }: MobileShe
   );
 }
 
-function TabButton({ item, active, onClick }: { item: NavItem; active: boolean; onClick: () => void }) {
+function TabButton({ item, active, dot, onClick }: { item: NavItem; active: boolean; dot?: boolean; onClick: () => void }) {
   const Icon = item.icon;
   return (
     <button
@@ -114,11 +118,21 @@ function TabButton({ item, active, onClick }: { item: NavItem; active: boolean; 
       aria-current={active ? "page" : undefined}
       className={`flex flex-col items-center gap-1 pb-2 pt-2.5 text-[11px] font-medium ${active ? "text-text" : "text-muted"}`}
     >
-      <span className={active ? "text-brass" : ""}>
+      <span className={`relative ${active ? "text-brass" : ""}`}>
         <Icon size={22} />
+        {dot && <span aria-label="New music" className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-brass" />}
       </span>
       {item.label}
     </button>
+  );
+}
+
+/** How many new releases from followed artists haven't been seen. */
+function NewBadge({ count }: { count: number }) {
+  return (
+    <span aria-label={`${count} new`} className="ml-auto rounded-full bg-brass px-2 py-0.5 text-xs font-semibold text-brass-ink">
+      {count}
+    </span>
   );
 }
 

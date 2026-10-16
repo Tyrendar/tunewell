@@ -1,14 +1,15 @@
 import type { ReactNode } from "react";
 import { platform } from "../../platform";
+import { buttonRow } from "./buttonRow";
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
   if (platform.isTouch) {
-    // Phones: actions under the title, wrapping onto more lines if they don't fit.
+    // Phones: actions under the title, in one row that scrolls sideways if they don't fit.
     return (
       <header className="mb-6 space-y-4">
         <h1 className="font-display text-4xl font-semibold tracking-tight">{title}</h1>
         {children && (
-          <div className="flex flex-wrap items-center gap-2 [&_button]:whitespace-nowrap">
+          <div className={`${buttonRow} items-center gap-2 [&_button]:whitespace-nowrap`}>
             {children}
           </div>
         )}

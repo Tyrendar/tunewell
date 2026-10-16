@@ -39,6 +39,8 @@ export class QueueController {
   constructor(
     private readonly player: QueuePlayer,
     private readonly random: () => number = Math.random,
+    /** When a song was last heard, if recently: shuffle plays songs you haven't heard first. */
+    private readonly lastHeard?: Q.LastHeard,
   ) {
     player.onEnded(() => this.step(true));
   }
@@ -105,7 +107,7 @@ export class QueueController {
 
   /**
    * Play a list: from `start` (default: the beginning), or with `shuffle: true`
-   * shuffled from a random song. `shuffle` also switches the queue's shuffle mode.
+   * shuffled, songs not heard recently first. `shuffle` also switches the queue's shuffle mode.
    */
   playAll = (tracks: SourceTrack[], options: { shuffle?: boolean; start?: number } = {}) => {
     if (tracks.length === 0) return;
@@ -113,9 +115,9 @@ export class QueueController {
     if (options.shuffle !== undefined && options.shuffle !== state.shuffle) {
       state = { ...state, shuffle: options.shuffle, unshuffledOrder: [] };
     }
-    const start = options.start ?? (options.shuffle ? Math.floor(this.random() * tracks.length) : 0);
+    const start = options.start ?? (options.shuffle ? null : 0);
     this.chosenDirectly = false;
-    this.commit(Q.playList(state, tracks.map((t) => this.item(t)), start, this.random), true);
+    this.commit(Q.playList(state, tracks.map((t) => this.item(t)), start, this.random, this.lastHeard), true);
   };
 
   addAllToQueue = (tracks: SourceTrack[]) => {
@@ -133,8 +135,8 @@ export class QueueController {
   remove = (uid: string) => this.commit(Q.remove(this.state, uid), false);
   moveUpcoming = (uid: string, to: number) => this.commit(Q.moveUpcoming(this.state, uid, to), false);
   clearUpcoming = () => this.commit(Q.clearUpcoming(this.state), false);
-  toggleShuffle = () => this.commit(Q.setShuffle(this.state, !this.state.shuffle, this.random), false);
-  setShuffle = (on: boolean) => this.commit(Q.setShuffle(this.state, on, this.random), false);
+  toggleShuffle = () => this.setShuffle(!this.state.shuffle);
+  setShuffle = (on: boolean) => this.commit(Q.setShuffle(this.state, on, this.random, this.lastHeard), false);
   cycleRepeat = () => this.commit(Q.cycleRepeat(this.state), false);
   setRepeat = (mode: Q.RepeatMode) => {
     if (mode !== this.state.repeat) this.commit({ ...this.state, repeat: mode }, false);
@@ -153,7 +155,11 @@ export class QueueController {
   };
 
   private step(auto: boolean) {
-    const { state, action } = Q.advance(this.state, auto);
+    let { state, action } = Q.advance(this.state, auto);
+    // Repeating a shuffled queue: a new order for the next round, what was just heard last.
+    if (action === "play" && state.shuffle && state.index === 0 && this.state.index === this.state.items.length - 1) {
+      state = { ...state, items: Q.shuffleFresh(state.items, this.random, this.lastHeard) };
+    }
     if (action === "play") this.chosenDirectly = false;
     if (action === "play") this.commit(state, true);
     else if (action === "replay") void this.player.seek(0).then(() => this.player.play());

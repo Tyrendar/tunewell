@@ -9,6 +9,12 @@ import { TrackList } from "./TrackList";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []) }));
 afterEach(cleanup);
 
+/** Tab into the list (the keyboard, not a tap). */
+const tabInto = (el: HTMLElement) => {
+  fireEvent.keyDown(document, { key: "Tab" });
+  fireEvent.focus(el);
+};
+
 const song = (id: string, title: string): SourceTrack => ({
   source: "youtube", sourceId: id, title, artist: "Radiohead", album: "OK Computer", durationMs: 262_000,
   artworkUrl: null, sourceUrl: null,
@@ -67,13 +73,32 @@ describe("TrackList", () => {
     const log: string[] = [];
     render(<Harness log={log} />);
     const list = screen.getByRole("listbox");
-    fireEvent.focus(list); // selects the first row
+    tabInto(list); // selects the first row
     fireEvent.keyDown(list, { key: "ArrowDown" });
     fireEvent.keyDown(list, { key: "End" });
     fireEvent.keyDown(list, { key: "Home" });
     fireEvent.keyDown(list, { key: "Enter" });
     expect(log).toEqual(["select a", "select b", "select c", "select a", "play a@0"]);
     expect(list.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[0].id);
+  });
+
+  it("a tap or click doesn't jump to the first row (the page would scroll back to the top)", () => {
+    const log: string[] = [];
+    render(<Harness log={log} />);
+    const list = screen.getByRole("listbox");
+    const third = screen.getAllByRole("option")[2];
+    fireEvent.pointerDown(third);
+    fireEvent.focus(list); // focus follows the press
+    fireEvent.click(third);
+    expect(log).toEqual(["select c"]);
+  });
+
+  it("focus coming back to the list (a dialog closing, the app resuming) doesn't jump to the first row", () => {
+    const log: string[] = [];
+    render(<Harness log={log} />);
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.focus(screen.getByRole("listbox"));
+    expect(log).toEqual([]);
   });
 
   it("the menu has the view's actions plus playlist, info and favorites, for the right row", () => {
@@ -102,14 +127,14 @@ describe("TrackList", () => {
     const moved: string[] = [];
     const { unmount } = render(<Harness log={[]} onMove={(k, to) => moved.push(`${k}->${to}`)} />);
     const list = screen.getByRole("listbox");
-    fireEvent.focus(list);
+    tabInto(list);
     fireEvent.keyDown(list, { key: "ArrowDown", altKey: true });
     expect(moved).toEqual(["a->1"]);
     unmount();
     const log: string[] = [];
     render(<Harness log={log} />);
     const plain = screen.getByRole("listbox");
-    fireEvent.focus(plain);
+    tabInto(plain);
     fireEvent.keyDown(plain, { key: "ArrowDown", altKey: true });
     expect(log).toEqual(["select a"]); // no move, no selection change
   });
@@ -118,7 +143,7 @@ describe("TrackList", () => {
     const log: string[] = [];
     render(<Harness log={log} />);
     const list = screen.getByRole("listbox");
-    fireEvent.focus(list);
+    tabInto(list);
     for (const key of ["ArrowDown", "ArrowUp", "End", "Home"]) fireEvent.keyDown(list, { key, ctrlKey: true });
     expect(log).toEqual(["select a"]);
   });

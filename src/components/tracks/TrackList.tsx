@@ -54,6 +54,13 @@ const ROW_WITH_EXTRA =
 const ROW_WITH_TWO =
   "grid grid-cols-[2rem_minmax(0,1fr)_5rem_6rem_1.75rem_3.5rem_2rem] items-center gap-3 px-3 lg:grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1fr)_5rem_6rem_1.75rem_3.5rem_2rem]";
 
+/** The last key or press was Tab (focus that follows it came from the keyboard). */
+let tabbedIn = false;
+if (typeof document !== "undefined") {
+  document.addEventListener("keydown", (e) => (tabbedIn = e.key === "Tab"), true);
+  document.addEventListener("pointerdown", () => (tabbedIn = false), true);
+}
+
 /**
  * A list of tracks as a listbox: click or arrow keys select (Home/End jump),
  * Enter/double-click plays, ⋯ or right-click opens the track menu.
@@ -174,8 +181,11 @@ export function TrackList({
         tabIndex={0}
         aria-activedescendant={selectedId ? optionId(selectedId) : undefined}
         onKeyDown={onKeyDown}
-        onFocus={() => {
-          if (!selectedId && results.length > 0) onSelect(keyAt(0));
+        // Keyboard users who Tab into the list start on the first row. Focus also comes from
+        // taps, a closed dialog or the app coming back: selecting row 1 then would scroll the
+        // page back to the top.
+        onFocus={(e) => {
+          if (e.target === e.currentTarget && tabbedIn && !selectedId && results.length > 0) onSelect(keyAt(0));
         }}
         className="mt-2 rounded-lg focus-visible:outline-offset-4"
       >

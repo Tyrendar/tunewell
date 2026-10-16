@@ -137,10 +137,13 @@ impl CachePolicy {
     /// The policy from the user's settings, as of `now`.
     pub fn from_settings(conn: &Connection, now: i64) -> db::Result<Self> {
         let expire_days = settings::cache_expire_days(conn)?;
+        let mut protected = playlists::tracks_in_playlists_used_since(conn, now - settings::PLAYLIST_IN_USE_DAYS * DAY_MS)?;
+        // Favorites work like a playlist that's always in use.
+        protected.extend(db::favorites::track_ids(conn)?);
         Ok(Self {
             max_bytes: settings::cache_max_bytes(conn)? as u64,
             expire_after_ms: (expire_days > 0).then_some(expire_days * DAY_MS),
-            protected: playlists::tracks_in_playlists_used_since(conn, now - settings::PLAYLIST_IN_USE_DAYS * DAY_MS)?,
+            protected,
         })
     }
 }
@@ -492,6 +495,19 @@ mod tests {
     }
 
     const BIG: u64 = u64::MAX;
+
+    #[test]
+    fn favorites_are_kept_like_songs_of_a_playlist_in_use() {
+        let fx = fixture("favorites");
+        let now = now();
+        let liked = fx.song("liked", 100, now - 200 * DAY);
+        fx.song("stale", 100, now - 200 * DAY);
+        db::favorites::add(&fx.conn, liked).unwrap();
+        let policy = CachePolicy::from_settings(&fx.conn, now).unwrap();
+        assert!(policy.protected.contains(&liked));
+        fx.cache.maintain(&fx.conn, &CachePolicy { expire_after_ms: Some(30 * DAY), ..policy }, None, now).unwrap();
+        assert_eq!(fx.files(), vec!["liked [youtube-liked].webm"], "the favorite survives expiry");
+    }
 
     #[test]
     fn downloaded_keys_are_the_finished_songs_only() {

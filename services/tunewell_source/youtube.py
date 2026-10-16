@@ -146,6 +146,14 @@ class YouTubeMusicSource:
         if not isinstance(raw, dict) or not _text(raw.get("title")):
             raise SourceError("unexpected response from YouTube Music")
         tracks = [t for t in (normalize_song_item(i) for i in raw.get("tracks") or []) if t]
+        listed = len(raw.get("tracks") or [])
+        if not tracks:
+            print(f"youtube: playlist {pid}: YouTube Music listed {listed} songs, none playable", file=sys.stderr)
+        if not tracks and listed:
+            # YouTube Music sometimes lists a playlist's songs without their video ids (all
+            # "unavailable"); the YouTube page has them: read them there, as importing does.
+            tracks = _preview_with_ytdlp(pid, limit)
+            listed = len(tracks)
         author = raw.get("author")
         count = raw.get("trackCount")
         count = count if isinstance(count, int) else None
@@ -157,7 +165,7 @@ class YouTubeMusicSource:
             "artworkUrl": largest_thumbnail(raw.get("thumbnails")),
             "trackCount": count,
             "tracks": tracks,
-            "truncated": bool(count and count > len(raw.get("tracks") or [])),
+            "truncated": bool(count and count > listed),
         }
 
     def find_artist(self, name: str) -> dict[str, Any]:
@@ -238,7 +246,12 @@ class YouTubeMusicSource:
             raise InvalidRequest("not a valid YouTube video id")
         raw = _call(lambda: self.client.get_watch_playlist(videoId=source_id, radio=True, limit=SIMILAR_LIMIT)) or {}
         tracks = [t for t in (normalize_song_item(i) for i in raw.get("tracks") or []) if t]
-        return [t for t in _unique(tracks) if t["sourceId"] != source_id]
+        similar = [t for t in _unique(tracks) if t["sourceId"] != source_id]
+        if not similar:
+            # YouTube Music's radio sometimes answers with just the song itself; YouTube's own
+            # Mix for the song is a good stand-in.
+            similar = [t for t in _unique(_mix_with_ytdlp(source_id, SIMILAR_LIMIT)) if t["sourceId"] != source_id]
+        return similar
 
     def discover(self) -> dict[str, Any]:
         """New releases (with their artists), trending songs and top songs, from YouTube Music's Explore."""
@@ -308,6 +321,57 @@ class YouTubeMusicSource:
         # Ambiguous: YouTube answered without this track. That is not proof the track
         # is gone, so it is deliberately not NotFound.
         raise SourceError("YouTube Music did not return this track")
+
+
+def _read_mix(video_id: str) -> dict[str, Any]:
+    """YouTube's Mix for a song (the playlist page can't show mixes; the watch page can)."""
+    import yt_dlp
+
+    from .ytdlp_log import YtDlpLogger
+
+    options = {"quiet": True, "logger": YtDlpLogger(), "skip_download": True, "extract_flat": "in_playlist", "lazy_playlist": True}
+    url = f"https://www.youtube.com/watch?v={video_id}&list=RD{video_id}"
+    return yt_dlp.YoutubeDL(options).extract_info(url, download=False, process=False)
+
+
+def _mix_with_ytdlp(video_id: str, limit: int) -> list[dict[str, Any]]:
+    """Up to `limit` songs of the song's YouTube Mix; none if it can't be read."""
+    from itertools import islice
+
+    from .youtube_playlist import normalize_entry
+
+    try:
+        entries = _read_mix(video_id).get("entries") or []
+        songs = [t for t, _why in (normalize_entry(e) for e in islice(entries, limit + 5)) if t]
+        print(f"youtube: similar to {video_id}: {len(songs)} songs from its YouTube Mix", file=sys.stderr)
+        return songs[: limit + 1]  # +1: the song itself usually comes first
+    except Exception as e:
+        print(f"youtube: reading the Mix for {video_id} failed: {e!r}", file=sys.stderr)
+        return []
+
+
+def _preview_with_ytdlp(playlist_id: str, limit: int) -> list[dict[str, Any]]:
+    """Up to `limit` playable songs of a playlist, read from its YouTube page (yt-dlp)."""
+    from itertools import islice
+
+    from .youtube_playlist import _read_with_ytdlp, normalize_entry
+
+    try:
+        info = _read_with_ytdlp(playlist_id)
+        entries = info.get("entries") or []
+        tracks = []
+        # Unavailable videos are skipped, so look a little further than `limit`.
+        for entry in islice(entries, limit * 2):
+            track, _why = normalize_entry(entry)
+            if track:
+                tracks.append(track)
+                if len(tracks) >= limit:
+                    break
+        print(f"youtube: playlist {playlist_id}: {len(tracks)} songs read from its YouTube page ({info.get('title')!r}, {info.get('playlist_count')} listed)", file=sys.stderr)
+        return tracks
+    except Exception as e:  # the preview then just shows no songs, as before
+        print(f"youtube: reading playlist {playlist_id} with yt-dlp failed: {e!r}", file=sys.stderr)
+        return []
 
 
 def _call(fn):

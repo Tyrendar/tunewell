@@ -88,7 +88,8 @@ def normalize_entry(entry: Any) -> tuple[dict[str, Any] | None, str | None]:
             artist_refs=refs,
             album=None,
             seconds=entry.get("duration") if isinstance(entry.get("duration"), (int, float)) else None,
-            thumbnails=entry.get("thumbnails"),
+            # Some listings (e.g. a Mix) come without thumbnails: every video has this one.
+            thumbnails=entry.get("thumbnails") or [{"url": f"https://i.ytimg.com/vi/{entry['id']}/hqdefault.jpg", "width": 480, "height": 360}],
         ),
         None,
     )
@@ -124,7 +125,10 @@ def _read_with_ytdlp(playlist_id: str) -> dict[str, Any]:
     """The playlist's details, with `entries` as a lazy iterable (pages fetched as it's read)."""
     import yt_dlp
 
-    options = {"quiet": True, "no_warnings": True, "skip_download": True, "extract_flat": "in_playlist", "lazy_playlist": True}
+    from .ytdlp_log import YtDlpLogger
+
+    # Warnings go to the log (why a playlist came back empty, for instance).
+    options = {"quiet": True, "logger": YtDlpLogger(), "skip_download": True, "extract_flat": "in_playlist", "lazy_playlist": True}
     ydl = yt_dlp.YoutubeDL(options)
     # process=False: the entries come back unread, so reading them one by one gives progress.
     return follow_redirects(

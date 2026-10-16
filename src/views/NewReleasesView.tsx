@@ -1,32 +1,72 @@
 import { useEffect } from "react";
-import { ReleaseShelf, TrackShelf } from "../components/home/Shelves";
+import { followStore, useFollowing, type FollowedRelease } from "../artists/followStore";
+import { ReleaseShelf, Shelf, TrackShelf } from "../components/home/Shelves";
+import { ArtistTile } from "../components/search/ResultTiles";
 import { EmptyState } from "../components/ui/EmptyState";
 import { SparkleIcon } from "../components/ui/icons";
 import { PageHeader } from "../components/ui/PageHeader";
 import { recommendationsStore, useRecommendations } from "../recommendations/store";
 
-/** New releases: from your artists first, then what's new and trending everywhere. */
+/** New releases: from artists you follow, then your artists, then what's new and trending everywhere. */
 export function NewReleasesView() {
   const r = useRecommendations();
+  const f = useFollowing();
   useEffect(() => {
     void recommendationsStore.load();
+    void followStore.checkIfDue();
+    // Leaving the page: what was new has been seen.
+    return () => followStore.markSeen();
   }, []);
   const n = r.recs?.newReleases;
   const empty = n && n.fromYourArtists.length + n.singles.length + n.albums.length + n.trending.length === 0;
+  const updating = r.updating || f.checking;
+  // Seen on this visit: still marked until the page is left.
+  const newCount = f.releases.filter((x) => x.foundAt > f.seenAt).length;
+  const followedIds = new Set(f.releases.map((x) => x.id));
 
   return (
     <div className="space-y-10 pb-8">
       <PageHeader title="New releases">
         <button
           type="button"
-          disabled={r.updating}
-          onClick={() => void recommendationsStore.refresh()}
+          disabled={updating}
+          onClick={() => {
+            void recommendationsStore.refresh();
+            void followStore.check();
+          }}
           className="rounded-full bg-raised px-3 py-1.5 text-xs font-medium hover:bg-line disabled:opacity-50"
         >
-          {r.updating ? "Updating…" : "Refresh"}
+          {updating ? "Updating…" : "Refresh"}
         </button>
       </PageHeader>
       {r.error && <p className="text-sm text-danger">Couldn't update: {r.error}</p>}
+      {f.error && <p className="text-sm text-danger">Couldn't check the artists you follow: {f.error}</p>}
+
+      {f.loaded && f.artists.length === 0 ? (
+        <p className="rounded-xl border border-line px-4 py-3 text-sm text-muted">
+          Follow artists from their pages to see their new music here first.
+        </p>
+      ) : (
+        <>
+          <ReleaseShelf
+            title="From artists you follow"
+            subtitle={newCount > 0 ? `${newCount} new since you last looked` : "Their latest albums, singles and EPs"}
+            releases={f.releases}
+            isNew={(x) => ((x as FollowedRelease).foundAt ?? 0) > f.seenAt}
+          />
+          {f.loaded && f.releases.length === 0 && !f.checking && (
+            <p className="text-sm text-muted">No new music from the artists you follow yet.</p>
+          )}
+          {f.artists.length > 0 && (
+            <Shelf title="Following" subtitle={`${f.artists.length} ${f.artists.length === 1 ? "artist" : "artists"}`}>
+              {f.artists.map((a) => (
+                <ArtistTile key={a.id} artist={a} />
+              ))}
+            </Shelf>
+          )}
+        </>
+      )}
+
       {(empty || (!n && !r.loading && !r.updating)) && (
         <EmptyState icon={SparkleIcon} title="Nothing to show yet">
           New releases appear here once Tunewell can reach YouTube Music.
@@ -34,9 +74,13 @@ export function NewReleasesView() {
       )}
       {n && (
         <>
-          <ReleaseShelf title="New from your artists" subtitle="This year and last, from the artists you listen to most" releases={n.fromYourArtists} />
-          <ReleaseShelf title="New singles & EPs" releases={n.singles} />
-          <ReleaseShelf title="New albums" releases={n.albums} />
+          <ReleaseShelf
+            title="New from your artists"
+            subtitle="This year and last, from the artists you listen to most"
+            releases={n.fromYourArtists.filter((x) => !followedIds.has(x.id))}
+          />
+          <ReleaseShelf title="New singles & EPs" releases={n.singles.filter((x) => !followedIds.has(x.id))} />
+          <ReleaseShelf title="New albums" releases={n.albums.filter((x) => !followedIds.has(x.id))} />
           <TrackShelf title="Trending" tracks={n.trending} />
         </>
       )}

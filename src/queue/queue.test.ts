@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SourceTrack } from "../sources";
 import {
+  shuffleFresh,
   EMPTY_QUEUE,
   addAllToQueue,
   addToQueue,
@@ -205,5 +206,33 @@ describe("advancing", () => {
       seen.push(s.repeat);
     }
     expect(seen).toEqual(["queue", "track", "off", "queue"]);
+  });
+});
+
+describe("shuffleFresh", () => {
+  const items = (...ids: string[]) => ids.map((id, i) => ({ uid: `u${i}`, track: { source: "youtube", sourceId: id, title: id } as SourceTrack }));
+  const ids = (l: { track: SourceTrack }[]) => l.map((i) => i.track.sourceId);
+
+  it("every song once before any repeat: a song listed twice comes again only at the end", () => {
+    for (let run = 0; run < 50; run++) {
+      const order = ids(shuffleFresh(items("a", "b", "a", "c", "d"), Math.random));
+      expect(new Set(order.slice(0, 4)).size).toBe(4);
+      expect(order[4]).toBe("a");
+    }
+  });
+
+  it("what's playing counts as heard: its other copies go to the end", () => {
+    const list = items("a", "b", "c");
+    expect(ids(shuffleFresh(list, Math.random, undefined, [list[0]])).at(-1)).toBe("a");
+  });
+
+  it("songs heard in the last week come after the rest, the most recent last", () => {
+    const heard: Record<string, number> = { a: 4, b: 3, c: 2, d: 1 };
+    for (let run = 0; run < 50; run++) {
+      const order = ids(shuffleFresh(items("a", "b", "c", "d", "x", "y"), Math.random, (t) => heard[t.sourceId]));
+      expect(order.slice(0, 2).sort()).toEqual(["x", "y"]);
+      expect(order.slice(2, 4).sort()).toEqual(["c", "d"]); // the older half, shuffled
+      expect(order.slice(4)).toEqual(["b", "a"]);
+    }
   });
 });

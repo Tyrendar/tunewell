@@ -10,6 +10,8 @@ import { queue } from "../queue/useQueue";
 import type { SearchFilter } from "../search/searchStore";
 import { searchStore, useSearchState } from "../search/useSearch";
 import type { SourceError } from "../sources";
+import { buttonRow } from "../components/ui/buttonRow";
+import { platform } from "../platform";
 
 export function SearchView() {
   const s = useSearchState();
@@ -97,7 +99,7 @@ export function SearchView() {
                 {s.filter === "all" && s.results.length > ALL_SONGS ? (
                   <SeeAll filter="songs" />
                 ) : (
-                  <p className="text-xs text-muted">Double-click or press Enter to play</p>
+                  !platform.isTouch && <p className="text-xs text-muted">Double-click or press Enter to play</p>
                 )}
               </div>
               <TrackList
@@ -155,7 +157,7 @@ function FilterTabs({ value }: { value: SearchFilter }) {
     (e.currentTarget.querySelector(`[data-filter="${next}"]`) as HTMLElement | null)?.focus();
   };
   return (
-    <div role="tablist" aria-label="Show" className="mb-6 flex flex-wrap gap-2" onKeyDown={onKeyDown}>
+    <div role="tablist" aria-label="Show" className={`mb-6 ${buttonRow} gap-2`} onKeyDown={onKeyDown}>
       {FILTERS.map((f) => (
         <button
           key={f}

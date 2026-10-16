@@ -3,6 +3,7 @@
 import json
 import os
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import requests
@@ -373,6 +374,29 @@ class PlaylistPreviewTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(InvalidRequest):
                 YouTubeMusicSource(FakeClient()).get_playlist(bad)
 
+    def test_songs_listed_without_videos_are_read_from_the_youtube_page(self):
+        # YouTube Music sometimes lists a playlist's songs with no video id ("unavailable").
+        page = dict(PLAYLIST_PAGE, trackCount=3, tracks=[
+            {"videoId": None, "title": "Just", "artists": [{"name": "Radiohead", "id": None}], "isAvailable": False},
+            {"videoId": None, "title": "Creep", "artists": [{"name": "Radiohead", "id": None}], "isAvailable": False},
+        ])
+        entries = [
+            {"id": "aaaaaaaaaaa", "title": "Just", "channel": "Radiohead - Topic", "channel_id": "UCrh", "duration": 235},
+            {"id": "bbbbbbbbbbb", "title": "[Deleted video]"},
+            {"id": "ccccccccccc", "title": "Creep", "channel": "Radiohead - Topic", "channel_id": "UCrh", "duration": 238},
+        ]
+        with unittest.mock.patch("tunewell_source.youtube_playlist._read_with_ytdlp", return_value={"entries": iter(entries)}):
+            p = YouTubeMusicSource(FakeClient(playlist=page)).get_playlist("PLhiphopClassicsHipHop01")
+        self.assertEqual([(t["sourceId"], t["title"], t["artist"]) for t in p["tracks"]], [
+            ("aaaaaaaaaaa", "Just", "Radiohead"),
+            ("ccccccccccc", "Creep", "Radiohead"),
+        ])
+        self.assertTrue(p["truncated"], "3 songs, 2 playable")
+
+        with unittest.mock.patch("tunewell_source.youtube_playlist._read_with_ytdlp", side_effect=RuntimeError("offline")):
+            p = YouTubeMusicSource(FakeClient(playlist=page)).get_playlist("PLhiphopClassicsHipHop01")
+        self.assertEqual(p["tracks"], [], "a failed fallback is just an empty preview, as before")
+
 
 class DiscoveryTests(unittest.TestCase):
     def test_similar_songs_are_the_radio_without_the_song_itself(self):
@@ -383,6 +407,22 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(client.calls, [("get_watch_playlist", "rU9wbh7xWhY", 25, "radio")])
         with self.assertRaises(InvalidRequest):
             YouTubeMusicSource(FakeClient()).similar_tracks("not-an-id")
+
+    def test_a_radio_with_only_the_song_itself_falls_back_to_its_youtube_mix(self):
+        client = FakeClient(watch=watch(watch_track("rU9wbh7xWhY", "Lucky")))
+        mix = {"entries": iter([
+            {"id": "rU9wbh7xWhY", "title": "Lucky", "channel": "Radiohead - Topic"},
+            {"id": "9RfVp-GhKfs", "title": "Creep", "channel": "Radiohead - Topic"},
+            {"id": "bbbbbbbbbbb", "title": "[Private video]"},
+            {"id": "ccccccccccc", "title": "Yellow", "channel": "Coldplay - Topic"},
+        ])}
+        with unittest.mock.patch("tunewell_source.youtube._read_mix", return_value=mix) as read:
+            similar = YouTubeMusicSource(client).similar_tracks("rU9wbh7xWhY")
+        read.assert_called_once_with("rU9wbh7xWhY")
+        self.assertEqual([(t["title"], t["artist"]) for t in similar], [("Creep", "Radiohead"), ("Yellow", "Coldplay")])
+
+        with unittest.mock.patch("tunewell_source.youtube._read_mix", side_effect=RuntimeError("offline")):
+            self.assertEqual(YouTubeMusicSource(client).similar_tracks("rU9wbh7xWhY"), [], "no Mix either: nothing, as before")
 
     def test_discover_has_new_releases_with_artists_trending_and_top_songs(self):
         feed = YouTubeMusicSource(FakeClient(explore=EXPLORE)).discover()

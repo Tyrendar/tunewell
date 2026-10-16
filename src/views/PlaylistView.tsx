@@ -3,7 +3,7 @@ import { PlaylistCover } from "../components/playlists/PlaylistCover";
 import { TrackList, TrackListSkeleton } from "../components/tracks/TrackList";
 import { ConfirmDialog, PromptDialog } from "../components/ui/Dialog";
 import { EmptyState } from "../components/ui/EmptyState";
-import { AlertIcon, ChevronLeftIcon, DownloadedIcon, DownloadIcon, MoreIcon, PlayIcon, PlaylistIcon, ShuffleIcon } from "../components/ui/icons";
+import { AlertIcon, ChevronLeftIcon, MoreIcon, PlayIcon, PlaylistIcon, ShuffleIcon } from "../components/ui/icons";
 import { TrackMenu } from "../components/ui/TrackMenu";
 import { formatRelative } from "../lib/format";
 import { toSourceTrack } from "../library/types";
@@ -11,10 +11,10 @@ import { playerActions, usePlayerState } from "../player/usePlayer";
 import { playlistsStore, usePlaylistsState } from "../playlists/usePlaylists";
 import { queue } from "../queue/useQueue";
 import { platform } from "../platform";
-import { offline, offlineKey, useOffline } from "../cache/offline";
-import { toast } from "../lib/toasts";
-import { errorMessage } from "../lib/errors";
-import type { SourceTrack } from "../sources";
+import { DownloadButton } from "../components/playlists/DownloadButton";
+import { PlaylistRecommendations } from "../components/playlists/PlaylistRecommendations";
+import { PlaylistToolbar, usePlaylistTools } from "../components/playlists/PlaylistTools";
+import { buttonRow } from "../components/ui/buttonRow";
 
 /** How import origins are named on screen. */
 const ORIGIN_NAMES: Record<string, string> = { spotify: "Spotify", youtube: "YouTube" };
@@ -38,8 +38,13 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
   const playlist = detail.id === id ? detail.playlist : null;
   const entries = playlist?.entries ?? [];
   const tracks = useMemo(() => entries.map((e) => toSourceTrack(e.track)), [entries]);
-  const keys = useMemo(() => entries.map((e) => `e${e.entryId}`), [entries]);
   const entryByKey = useMemo(() => new Map(entries.map((e) => [`e${e.entryId}`, e])), [entries]);
+  const rows = useMemo(() => entries.map((e) => ({ key: `e${e.entryId}`, track: e.track, item: e })), [entries]);
+  // Search and sort: what's listed (and played from a row) is what's shown.
+  const tools = usePlaylistTools(rows);
+  const shownTracks = useMemo(() => tools.visible.map((r) => toSourceTrack(r.track)), [tools.visible]);
+  const shownKeys = useMemo(() => tools.visible.map((r) => r.key), [tools.visible]);
+  const seedTracks = useMemo(() => entries.map((e) => ({ ...toSourceTrack(e.track), playCount: e.track.playCount })), [entries]);
   const totalMinutes = Math.round(entries.reduce((sum, e) => sum + (e.track.durationMs ?? 0), 0) / 60_000);
 
   const back = (
@@ -97,12 +102,12 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
               </span>
             )}
           </p>
-          <div className="mt-5 flex flex-wrap items-center gap-3">
+          <div className={`mt-5 ${buttonRow} items-center gap-3`}>
             <button
               type="button"
-              disabled={tracks.length === 0}
+              disabled={shownTracks.length === 0}
               onClick={() => {
-                queue.playAll(tracks, { shuffle: false });
+                queue.playAll(shownTracks, { shuffle: false });
                 void playlistsStore.markPlayed(id);
               }}
               className="inline-flex items-center gap-2 rounded-full bg-brass px-5 py-2.5 text-sm font-semibold text-brass-ink
@@ -112,9 +117,9 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
             </button>
             <button
               type="button"
-              disabled={tracks.length === 0}
+              disabled={shownTracks.length === 0}
               onClick={() => {
-                queue.playAll(tracks, { shuffle: true });
+                queue.playAll(shownTracks, { shuffle: true });
                 void playlistsStore.markPlayed(id);
               }}
               className="inline-flex items-center gap-2 rounded-full bg-raised px-5 py-2.5 text-sm font-medium hover:bg-line disabled:opacity-40"
@@ -158,17 +163,22 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
         </EmptyState>
       ) : (
         <>
-          {!platform.isTouch && <p className="mb-3 text-xs text-muted">Drag songs to reorder them, or select one and press Alt+↑/↓.</p>}
+          <PlaylistToolbar label={playlist.name} query={tools.query} onQuery={tools.setQuery} sort={tools.sort} onSort={tools.setSort} />
+          {!platform.isTouch && tools.canReorder && (
+            <p className="mb-3 text-xs text-muted">Drag songs to reorder them, or select one and press Alt+↑/↓.</p>
+          )}
+          {shownTracks.length === 0 && <p className="py-6 text-sm text-muted">No songs in this playlist match “{tools.query.trim()}”.</p>}
           <TrackList
             label={playlist.name}
-            tracks={tracks}
-            keys={keys}
-            onMove={(key, to) => void playlistsStore.moveEntry(entryByKey.get(key)!.entryId, to)}
-            extras={[{ header: "Added", render: (_, i) => formatRelative(entries[i].addedAt) }]}
+            tracks={shownTracks}
+            keys={shownKeys}
+            // Reordering only in the playlist's own order, with every song listed.
+            onMove={tools.canReorder ? (key, to) => void playlistsStore.moveEntry(entryByKey.get(key)!.entryId, to) : undefined}
+            extras={[{ header: "Added", render: (_, i) => formatRelative(tools.visible[i].item.addedAt) }]}
             selectedId={selected}
             onSelect={setSelected}
             onActivate={(_, i) => {
-              queue.playAll(tracks, { start: i });
+              queue.playAll(shownTracks, { start: i });
               void playlistsStore.markPlayed(id);
             }}
             currentId={player.track?.sourceId ?? null}
@@ -179,11 +189,18 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
               { label: "Play now", onSelect: () => queue.playNow(t) },
               { label: "Play next", onSelect: () => queue.playNext(t) },
               { label: "Add to queue", onSelect: () => queue.addToQueue(t) },
-              { label: "Remove from this playlist", onSelect: () => void playlistsStore.removeEntry(entries[i].entryId) },
+              { label: "Remove from this playlist", onSelect: () => void playlistsStore.removeEntry(tools.visible[i].item.entryId) },
             ]}
           />
         </>
       )}
+
+      <PlaylistRecommendations
+        listKey={`playlist:${id}`}
+        tracks={seedTracks}
+        addTo={playlist.name}
+        onAdd={(track) => playlistsStore.addTrack(id, track)}
+      />
 
       {menuAt && (
         <TrackMenu
@@ -219,55 +236,5 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
         />
       )}
     </>
-  );
-}
-
-/**
- * Android: download the whole playlist for offline listening. Shows how many of its songs are
- * downloaded; while they download, tapping stops the downloads.
- */
-function DownloadButton({ tracks, onStart }: { tracks: SourceTrack[]; onStart: () => void }) {
-  const state = useOffline();
-  const [busy, setBusy] = useState(false);
-  const total = tracks.length;
-  const done = tracks.filter((t) => state.downloaded.has(offlineKey(t))).length;
-  const downloading = state.queue.pending > 0 && tracks.some((t) => state.requested.has(offlineKey(t)));
-
-  useEffect(() => {
-    void offline.refresh();
-  }, []);
-
-  const start = async () => {
-    setBusy(true);
-    try {
-      onStart();
-      await offline.download(tracks);
-      toast.show(`Downloading ${total - done} ${total - done === 1 ? "song" : "songs"} in the background`);
-    } catch (e) {
-      toast.show(`Couldn't start the download: ${errorMessage(e)}`, "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const base = "inline-flex items-center gap-2 rounded-full bg-raised px-5 py-2.5 text-sm font-medium hover:bg-line disabled:opacity-60";
-  if (done === total) {
-    return (
-      <button type="button" disabled className={base}>
-        <DownloadedIcon size={16} className="text-brass" /> Downloaded
-      </button>
-    );
-  }
-  if (downloading) {
-    return (
-      <button type="button" onClick={() => void offline.cancel()} aria-label={`Stop downloading (${done} of ${total} downloaded)`} className={base}>
-        <span className="spinner text-brass" aria-hidden="true" /> Stop · {done} of {total}
-      </button>
-    );
-  }
-  return (
-    <button type="button" disabled={busy} onClick={() => void start()} className={base}>
-      <DownloadIcon size={16} /> {done > 0 ? `Download · ${done} of ${total}` : "Download"}
-    </button>
   );
 }

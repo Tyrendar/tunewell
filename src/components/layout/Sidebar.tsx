@@ -1,3 +1,4 @@
+import { useNewReleaseCount } from "../../artists/followStore";
 import { FOOTER_NAV, LIBRARY_NAV, PRIMARY_NAV, type NavItem, type ViewId } from "../../navigation";
 
 interface SidebarProps {
@@ -10,6 +11,7 @@ interface SidebarProps {
  * on narrow windows (labels remain available as accessible names/tooltips).
  */
 export function Sidebar({ active, onNavigate }: SidebarProps) {
+  const newReleases = useNewReleaseCount();
   const renderItem = (item: NavItem) => {
     const isActive = item.id === active;
     const Icon = item.icon;
@@ -24,10 +26,18 @@ export function Sidebar({ active, onNavigate }: SidebarProps) {
             justify-center lg:justify-start
             ${isActive ? "bg-raised text-text" : "text-muted hover:bg-raised/60 hover:text-text"}`}
         >
-          <span className={isActive ? "text-brass" : ""}>
+          <span className={`relative ${isActive ? "text-brass" : ""}`}>
             <Icon size={20} />
+            {item.id === "new" && newReleases > 0 && (
+              <span aria-hidden="true" className="absolute -right-1 -top-0.5 h-2 w-2 rounded-full bg-brass lg:hidden" />
+            )}
           </span>
           <span className="hidden lg:inline">{item.label}</span>
+          {item.id === "new" && newReleases > 0 && (
+            <span aria-label={`${newReleases} new`} className="ml-auto hidden rounded-full bg-brass px-2 py-0.5 text-xs font-semibold text-brass-ink lg:inline">
+              {newReleases}
+            </span>
+          )}
         </button>
       </li>
     );

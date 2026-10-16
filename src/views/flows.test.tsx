@@ -51,7 +51,8 @@ describe("search to playback", () => {
     expect(calls.filter((c) => c.command.startsWith("source_search"))).toEqual([{ command: "source_search_all", args: { query: "Karma Police" } }]);
 
     const list = screen.getByRole("listbox", { name: "Search results" });
-    fireEvent.focus(list);
+    fireEvent.keyDown(document, { key: "Tab" });
+    fireEvent.focus(list); // Tab into the list: the first row is selected
     fireEvent.keyDown(list, { key: "Enter" });
     await waitFor(() => expect(calls.some((c) => c.command === "player_prepare")).toBe(true));
     const prepare = calls.find((c) => c.command === "player_prepare")!;

@@ -27,6 +27,8 @@ import { SettingsView } from "./views/SettingsView";
 import { MobileShell } from "./components/mobile/MobileShell";
 import { platform } from "./platform";
 import { connectPageHistory, pushPage } from "./platform/backHistory";
+import { followStore } from "./artists/followStore";
+import { toast } from "./lib/toasts";
 
 interface Route {
   view: ViewId;
@@ -65,6 +67,17 @@ export default function App() {
   // Hearts appear everywhere, so favorites load at startup.
   useEffect(() => {
     void favoritesStore.load();
+  }, []);
+
+  // New music from followed artists: checked at startup and every few hours while open.
+  useEffect(() => {
+    const check = () =>
+      void followStore.checkIfDue().then((found) => {
+        if (found > 0) toast.show(`${found} new ${found === 1 ? "release" : "releases"} from artists you follow. See New releases.`);
+      });
+    check();
+    const timer = setInterval(check, 60 * 60 * 1000);
+    return () => clearInterval(timer);
   }, []);
 
   // UI errors and warnings go to the log files too.
