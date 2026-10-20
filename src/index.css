@@ -172,3 +172,9 @@
     animation: none !important;
   }
 }
+
+/* The time left to press "Play it" after a SponsorBlock skip. */
+@keyframes skip-window {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}

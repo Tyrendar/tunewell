@@ -10,7 +10,7 @@ import { favoritesStore } from "./favorites/useFavorites";
 import { initSettings } from "./settings/init";
 import { startSystemIntegration } from "./system";
 import { startLogging } from "./system/logging";
-import { NavigationContext, type CollectionRef, type NavigateTarget, type ViewId, type ViewProps } from "./navigation";
+import { NavigationContext, type ChannelRef, type CollectionRef, type NavigateTarget, type ViewId, type ViewProps } from "./navigation";
 import type { ArtistRef } from "./sources/types";
 import { FavoritesView } from "./views/FavoritesView";
 import { HistoryView } from "./views/HistoryView";
@@ -18,6 +18,7 @@ import { HomeView } from "./views/HomeView";
 import { LibraryView } from "./views/LibraryView";
 import { ArtistView } from "./views/ArtistView";
 import { NewReleasesView } from "./views/NewReleasesView";
+import { ChannelView } from "./views/ChannelView";
 import { CollectionView } from "./views/CollectionView";
 import { ImportSpotifyView } from "./views/ImportSpotifyView";
 import { ImportYouTubeView } from "./views/ImportYouTubeView";
@@ -29,12 +30,14 @@ import { platform } from "./platform";
 import { connectPageHistory, pushPage } from "./platform/backHistory";
 import { followStore } from "./artists/followStore";
 import { toast } from "./lib/toasts";
+import { SkipNotice } from "./components/player/SkipNotice";
 
 interface Route {
   view: ViewId;
   playlistId?: number;
   artist?: ArtistRef;
   collection?: CollectionRef;
+  channel?: ChannelRef;
 }
 
 const VIEWS: Record<ViewId, ComponentType<ViewProps>> = {
@@ -44,6 +47,7 @@ const VIEWS: Record<ViewId, ComponentType<ViewProps>> = {
   artist: ArtistView,
   new: NewReleasesView,
   collection: CollectionView,
+  channel: ChannelView,
   import: ImportSpotifyView,
   "import-youtube": ImportYouTubeView,
   favorites: FavoritesView,
@@ -73,7 +77,7 @@ export default function App() {
   useEffect(() => {
     const check = () =>
       void followStore.checkIfDue().then((found) => {
-        if (found > 0) toast.show(`${found} new ${found === 1 ? "release" : "releases"} from artists you follow. See New releases.`);
+        if (found > 0) toast.show(`${found} new ${found === 1 ? "release or upload" : "releases and uploads"} from what you follow. See New releases.`);
       });
     check();
     const timer = setInterval(check, 60 * 60 * 1000);
@@ -106,15 +110,17 @@ export default function App() {
         ? { view: next, playlistId: target }
         : target && "kind" in target
           ? { view: next, collection: target }
-          : { view: next, artist: target };
+          : target && "channelId" in target
+            ? { view: next, channel: target }
+            : { view: next, artist: target };
     setRoute(nextRoute);
     pushPage({ route: nextRoute });
     mainRef.current?.scrollTo({ top: 0 });
   };
 
   /** Sub-pages highlight the section they belong to: imports under Playlists, albums/playlists under Search. */
-  const section: ViewId = view === "import" || view === "import-youtube" ? "playlists" : view === "collection" ? "search" : view;
-  const page = <View onNavigate={navigate} playlistId={route.playlistId} artist={route.artist} collection={route.collection} />;
+  const section: ViewId = view === "import" || view === "import-youtube" ? "playlists" : view === "collection" || view === "channel" ? "search" : view;
+  const page = <View onNavigate={navigate} playlistId={route.playlistId} artist={route.artist} collection={route.collection} channel={route.channel} />;
 
   if (platform.isTouch) {
     return (
@@ -125,6 +131,7 @@ export default function App() {
         <AddToPlaylistDialog />
         <SongInfoDialog />
         <Toasts />
+        <SkipNotice />
       </NavigationContext.Provider>
     );
   }
@@ -153,6 +160,7 @@ export default function App() {
       <AddToPlaylistDialog />
       <SongInfoDialog />
       <Toasts />
+      <SkipNotice />
     </div>
     </NavigationContext.Provider>
   );

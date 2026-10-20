@@ -14,6 +14,8 @@ export interface Settings {
   defaultVolume: number; // 0..100
   shuffleOnStart: StartMode;
   repeatOnStart: StartMode;
+  /** Skip sponsor reads and the like (SponsorBlock). */
+  skipSponsors: boolean;
   lastShuffle: boolean;
   lastRepeat: RepeatMode;
 }

@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Shelf } from "../components/home/Shelves";
-import { AlbumTile, ArtistTile, PlaylistTile } from "../components/search/ResultTiles";
+import { AlbumTile, ArtistTile, ChannelTile, PlaylistTile } from "../components/search/ResultTiles";
 import { TrackList, TrackListSkeleton } from "../components/tracks/TrackList";
 import { EmptyState } from "../components/ui/EmptyState";
 import { AlertIcon, SearchIcon } from "../components/ui/icons";
@@ -21,11 +21,12 @@ export function SearchView() {
   const loading = s.status === "loading";
   const hasResults = s.results.length > 0;
   const counts: Record<SearchFilter, number> = {
-    all: s.results.length + s.more.artists.length + s.more.albums.length + s.more.playlists.length,
+    all: s.results.length + s.more.artists.length + s.more.albums.length + s.more.playlists.length + s.more.channels.length,
     songs: s.results.length,
     artists: s.more.artists.length,
     albums: s.more.albums.length,
     playlists: s.more.playlists.length,
+    channels: s.more.channels.length,
   };
   const shown = counts[s.filter];
   const songsVisible = hasResults && (s.filter === "all" || s.filter === "songs");
@@ -44,7 +45,7 @@ export function SearchView() {
       <PageHeader title="Search" />
       <div className="relative mb-8 max-w-xl">
         <label>
-          <span className="sr-only">Search songs, artists, albums and playlists</span>
+          <span className="sr-only">Search songs, artists, albums, playlists and channels</span>
           <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-muted">
             <SearchIcon size={18} />
           </span>
@@ -53,7 +54,7 @@ export function SearchView() {
             autoFocus
             spellCheck={false}
             value={s.query}
-            placeholder="Songs, artists, playlists or a YouTube link"
+            placeholder="Songs, artists, channels or a YouTube link"
             onChange={(e) => searchStore.setQuery(e.target.value)}
             onKeyDown={onInputKeyDown}
             className="w-full rounded-full border border-line bg-raised py-3 pl-11 pr-4 text-sm
@@ -76,7 +77,7 @@ export function SearchView() {
 
       {s.status === "idle" && (
         <EmptyState icon={SearchIcon} title="Search for music">
-          Find songs, artists, albums and playlists, or paste a YouTube link.
+          Find songs, artists, albums, playlists and channels (podcasts, audiobooks, video essays), or paste a YouTube link.
         </EmptyState>
       )}
 
@@ -133,6 +134,9 @@ export function SearchView() {
           <Kind filter="albums" current={s.filter} title="Albums" count={counts.albums}>
             {(n) => s.more.albums.slice(0, n).map((a) => <AlbumTile key={a.id} album={a} />)}
           </Kind>
+          <Kind filter="channels" current={s.filter} title="Channels" count={counts.channels}>
+            {(n) => s.more.channels.slice(0, n).map((c) => <ChannelTile key={c.id} channel={c} />)}
+          </Kind>
         </div>
       )}
     </>
@@ -143,8 +147,15 @@ export function SearchView() {
 const ALL_SONGS = 5;
 /** Tiles per kind under "All". */
 const ALL_TILES = 6;
-const FILTERS: SearchFilter[] = ["all", "songs", "artists", "albums", "playlists"];
-const FILTER_LABELS: Record<SearchFilter, string> = { all: "All", songs: "Songs", artists: "Artists", albums: "Albums", playlists: "Playlists" };
+const FILTERS: SearchFilter[] = ["all", "songs", "artists", "albums", "playlists", "channels"];
+const FILTER_LABELS: Record<SearchFilter, string> = {
+  all: "All",
+  songs: "Songs",
+  artists: "Artists",
+  albums: "Albums",
+  playlists: "Playlists",
+  channels: "Channels",
+};
 
 /** All / Songs / Artists / Albums / Playlists. Arrow keys move between them (a tab list). */
 function FilterTabs({ value }: { value: SearchFilter }) {

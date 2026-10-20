@@ -76,6 +76,27 @@ pub async fn player_prepare(
     .await
 }
 
+/// Parts of a song to skip (SponsorBlock). Only a hash prefix of its id leaves the device.
+#[tauri::command]
+pub async fn player_skip_segments(state: State<'_, SourceState>, source_id: String) -> Result<Vec<crate::source::SkipSegment>, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.skip_segments(&source_id)).await
+}
+
+/// The playing song's video, shown muted alongside its audio (podcast pictures, music videos).
+#[tauri::command]
+pub async fn player_video(
+    state: State<'_, SourceState>,
+    cache: State<'_, Arc<CacheManager>>,
+    track: SourceTrack,
+) -> Result<crate::source::VideoStream, SourceError> {
+    if track.source != state.source.id() {
+        return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown source: {}", track.source)));
+    }
+    let (music_source, dir) = (state.source.clone(), cache.dir());
+    blocking(move || audio::video(music_source.as_ref(), &dir, &track)).await
+}
+
 /// Downloads the song that will probably play next, so it starts without a pause.
 /// Best-effort: failures are logged, never shown (the song will simply load when played).
 #[tauri::command]
@@ -295,6 +316,13 @@ pub async fn source_get_artist(state: State<'_, SourceState>, artist_id: String)
 pub async fn source_get_album(state: State<'_, SourceState>, album_id: String) -> Result<crate::source::Album, SourceError> {
     let source = state.source.clone();
     blocking(move || source.get_album(&album_id)).await
+}
+
+/// A channel and its latest uploads (podcasts, audiobooks, video essays, ...).
+#[tauri::command]
+pub async fn source_get_channel(state: State<'_, SourceState>, channel_id: String) -> Result<crate::source::ChannelPage, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.get_channel(&channel_id)).await
 }
 
 /// Songs, artists, albums and playlists for the Search page. "Latest only", like source_search:

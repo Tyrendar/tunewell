@@ -6,7 +6,7 @@ import { resolveTheme } from "./theme";
 
 const DEFAULTS: Settings = {
   minimizeToTray: false, notifyOnSongChange: true, startMinimized: false, theme: "dark", defaultVolume: 80,
-  shuffleOnStart: "off", repeatOnStart: "off", lastShuffle: false, lastRepeat: "off",
+  shuffleOnStart: "off", repeatOnStart: "off", skipSponsors: true, lastShuffle: false, lastRepeat: "off",
 };
 
 describe("settings store", () => {

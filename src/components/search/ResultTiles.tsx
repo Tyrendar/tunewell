@@ -1,5 +1,6 @@
 import { useNavigate } from "../../navigation";
-import type { ArtistSummary, PlaylistResult, Release } from "../../sources/types";
+import type { ArtistSummary, ChannelSummary, PlaylistResult, Release } from "../../sources/types";
+import { formatCount } from "../../lib/format";
 import { ArtistLinks } from "../artists/ArtistLinks";
 import { TrackArtwork } from "../ui/Artwork";
 
@@ -13,6 +14,22 @@ export function ArtistTile({ artist }: { artist: ArtistSummary }) {
         <TrackArtwork track={{ sourceId: artist.id, artworkUrl: artist.artworkUrl }} size="large" className="w-full rounded-full" />
         <span className="mt-3 block truncate text-sm font-medium">{artist.name}</span>
         <span className="block text-xs text-muted">Artist</span>
+      </button>
+    </li>
+  );
+}
+
+/** A channel (podcasts, audiobooks, video essays, ...): a round picture, like an artist. */
+export function ChannelTile({ channel }: { channel: ChannelSummary }) {
+  const navigate = useNavigate();
+  return (
+    <li className="w-40 shrink-0">
+      <button type="button" className={`${TILE} text-center`} onClick={() => navigate("channel", { channelId: channel.id, name: channel.name })}>
+        <TrackArtwork track={{ sourceId: channel.id, artworkUrl: channel.artworkUrl }} size="large" className="w-full rounded-full" />
+        <span className="mt-3 block truncate text-sm font-medium">{channel.name}</span>
+        <span className="block truncate text-xs text-muted">
+          {channel.subscribers !== null ? `${formatCount(channel.subscribers)} subscribers` : "Channel"}
+        </span>
       </button>
     </li>
   );

@@ -5,7 +5,7 @@
 //! downloads (a finished file is served directly).
 
 use crate::cache;
-use crate::source::{ErrorCode, MusicSource, SourceError, SourceTrack};
+use crate::source::{ErrorCode, MusicSource, SourceError, SourceTrack, VideoStream};
 use serde::Serialize;
 use std::path::Path;
 
@@ -39,11 +39,31 @@ pub fn prepare(source: &dyn MusicSource, dir: &Path, track: &SourceTrack) -> Res
     Ok(PreparedAudio { url: stream.url, cached: stream.cached })
 }
 
+/// The track's video for showing alongside the audio: only ever from the local server.
+pub fn video(source: &dyn MusicSource, dir: &Path, track: &SourceTrack) -> Result<VideoStream, SourceError> {
+    let source_id = track.source_id.trim();
+    if source_id.is_empty() || source_id.len() > 64 || !source_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(SourceError::new(ErrorCode::InvalidRequest, "invalid track id"));
+    }
+    std::fs::create_dir_all(dir)
+        .map_err(|e| SourceError::new(ErrorCode::Source, format!("can't create audio folder: {e}")))?;
+    let video = source.open_video(source_id, dir)?;
+    if !is_local_url(&video.url, "v/") {
+        return Err(SourceError::new(ErrorCode::Source, "the music source returned an unexpected video address"));
+    }
+    Ok(video)
+}
+
 /// `http://127.0.0.1:<port>/s/<token>` and nothing else.
 fn is_local_stream_url(url: &str) -> bool {
+    is_local_url(url, "s/")
+}
+
+/// `http://127.0.0.1:<port>/<kind><token>`.
+fn is_local_url(url: &str, kind: &str) -> bool {
     let Some(rest) = url.strip_prefix("http://127.0.0.1:") else { return false };
     let Some((port, path)) = rest.split_once('/') else { return false };
-    let Some(token) = path.strip_prefix("s/") else { return false };
+    let Some(token) = path.strip_prefix(kind) else { return false };
     port.parse::<u16>().is_ok_and(|p| p > 0)
         && (16..=64).contains(&token.len())
         && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -155,5 +175,13 @@ mod tests {
             let source = FakeSource { calls: Mutex::default(), result: Err(code) };
             assert_eq!(prepare(&source, &dir("errors"), &song("abc")).unwrap_err().code, code);
         }
+    }
+
+    #[test]
+    fn videos_only_come_from_the_local_server() {
+        assert!(is_local_url("http://127.0.0.1:5000/v/aaaaaaaaaaaaaaaaaaaaaaaa", "v/"));
+        assert!(!is_local_url("http://127.0.0.1:5000/s/aaaaaaaaaaaaaaaaaaaaaaaa", "v/"), "an audio stream isn't a video");
+        assert!(!is_local_url("https://rr1---sn-a.googlevideo.com/videoplayback", "v/"));
+        assert!(!is_local_url("http://127.0.0.1:5000/v/../../etc", "v/"));
     }
 }

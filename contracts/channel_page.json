@@ -1,0 +1,43 @@
+{
+  "id": "UCsXVk37bltHxD1rDPwtNM8Q",
+  "name": "Kurzgesagt – In a Nutshell",
+  "artworkUrl": "https://yt3.example/avatar=s0",
+  "subscribers": 25700000,
+  "description": "Animation videos explaining things.",
+  "uploads": [
+    {
+      "source": "youtube",
+      "sourceId": "_y9JuojAIg0",
+      "title": "We Finally Know More About Humanity's First Civilization",
+      "artist": "Kurzgesagt – In a Nutshell",
+      "artistRefs": [
+        {
+          "name": "Kurzgesagt – In a Nutshell",
+          "id": "UCsXVk37bltHxD1rDPwtNM8Q"
+        }
+      ],
+      "album": null,
+      "durationMs": 1051000,
+      "artworkUrl": "https://i.ytimg.com/vi/_y9JuojAIg0/hq720.jpg",
+      "sourceUrl": "https://www.youtube.com/watch?v=_y9JuojAIg0",
+      "publishedAt": 1791504000000
+    },
+    {
+      "source": "youtube",
+      "sourceId": "ujkD4SxPKOI",
+      "title": "AI Just Crossed the Line",
+      "artist": "Kurzgesagt – In a Nutshell",
+      "artistRefs": [
+        {
+          "name": "Kurzgesagt – In a Nutshell",
+          "id": "UCsXVk37bltHxD1rDPwtNM8Q"
+        }
+      ],
+      "album": null,
+      "durationMs": 1304000,
+      "artworkUrl": "https://i.ytimg.com/vi/ujkD4SxPKOI/hqdefault.jpg",
+      "sourceUrl": "https://www.youtube.com/watch?v=ujkD4SxPKOI",
+      "publishedAt": null
+    }
+  ]
+}

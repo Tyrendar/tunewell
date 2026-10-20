@@ -132,11 +132,13 @@ def mime_type(path: str) -> str:
     )
 
 
-def build_options(dest_dir: str, basename: str, progress_hook: Callable[[dict], None] | None = None) -> dict[str, Any]:
+def build_options(
+    dest_dir: str, basename: str, progress_hook: Callable[[dict], None] | None = None, fmt: str = FORMAT
+) -> dict[str, Any]:
     from .ytdlp_log import YtDlpLogger
 
     return {
-        "format": FORMAT,
+        "format": fmt,
         # "%" starts a yt-dlp template field, so a literal one (e.g. "100% Pure Love") is doubled.
         "outtmpl": {"default": os.path.join(dest_dir, basename.replace("%", "%%") + ".%(ext)s")},
         "noplaylist": True,
@@ -248,20 +250,20 @@ class AudioFetcher:
         self._probe = probe
 
     @contextlib.contextmanager
-    def session(self, dest_dir: str, basename: str, progress_hook=None) -> Iterator[Any]:
+    def session(self, dest_dir: str, basename: str, progress_hook=None, fmt: str = FORMAT) -> Iterator[Any]:
         """A configured yt-dlp instance; any failure inside comes out classified."""
         factory = self._ydl_factory or _real_ydl
         try:
-            with factory(build_options(dest_dir, basename, progress_hook)) as ydl:
+            with factory(build_options(dest_dir, basename, progress_hook, fmt)) as ydl:
                 yield ydl
         except SourceError:
             raise
         except Exception as e:  # yt-dlp raises many types; classify them all
             raise classify(e) from e
 
-    def resolve(self, ydl: Any, source_id: str) -> Resolved:
-        """Asks YouTube for the audio stream and orders servers by reachability."""
-        url = f"https://music.youtube.com/watch?v={source_id}"
+    def resolve(self, ydl: Any, source_id: str, site: str = "https://music.youtube.com") -> Resolved:
+        """Asks YouTube for the stream (audio, or what the session's format asks for) and orders servers by reachability."""
+        url = f"{site}/watch?v={source_id}"
         try:
             info = ydl.extract_info(url, download=False)
         except Exception as e:

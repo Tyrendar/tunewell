@@ -5,15 +5,17 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from . import updates
+from . import sponsorblock, updates
 from .stream import StreamService
 from .youtube import YouTubeMusicSource
+from .youtube_channel import YouTubeChannels
 from .youtube_playlist import PlaylistJobs
 
 
 def make_handlers() -> dict[str, Callable[..., Any]]:
     updates.activate()  # before yt-dlp is first imported (Android; no-op elsewhere)
-    source = YouTubeMusicSource()
+    channels = YouTubeChannels()
+    source = YouTubeMusicSource(channels=channels)
     streams = StreamService()  # one instance: prefetches and plays share downloads
     playlists = PlaylistJobs()
     return {
@@ -23,15 +25,18 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "find_artist": source.find_artist,
         "get_artist": source.get_artist,
         "get_album": source.get_album,
+        "get_channel": channels.get,
         "search_all": source.search_all,
         "get_playlist": source.get_playlist,
         "similar_tracks": source.similar_tracks,
+        "sponsor_segments": sponsorblock.segments,
         "discover": source.discover,
         "playlist_start": lambda link: playlists.start(link),
         "playlist_status": lambda job_id: playlists.status(job_id),
         "playlist_cancel": lambda job_id: playlists.cancel(job_id),
         "open_stream": streams.open_stream,
         "prefetch": streams.prefetch,
+        "open_video": streams.open_video,
         "downloads": streams.downloads,
         "updates": updates.handle,
     }

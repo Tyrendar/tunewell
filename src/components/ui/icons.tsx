@@ -128,3 +128,11 @@ export const FollowIcon = (p: IconProps) => (
 export const FollowingIcon = (p: IconProps) => (
   <Svg {...p}><circle cx="9" cy="8" r="4" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="m16 11 2 2 4-4" /></Svg>
 );
+/** Show video: a screen with a play mark. */
+export const VideoIcon = (p: IconProps) => (
+  <Svg {...p}><rect x="2.5" y="5" width="19" height="14" rx="2.5" /><path d="m10 9.2 4.8 2.8-4.8 2.8z" /></Svg>
+);
+/** Make bigger / smaller (the video panel). */
+export const ExpandIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></Svg>
+);

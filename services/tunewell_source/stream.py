@@ -22,12 +22,15 @@ from typing import Any
 
 from .audio import AudioFetcher, file_key, find_complete, mime_type, validate
 from .errors import InvalidRequest, SourceError
+from .video import RemoteVideo, read_range, resolve_video
 
 CHUNK = 64 * 1024
 POLL_SECONDS = 0.05
 STALL_SECONDS = 30  # give up on a client if the download makes no progress this long
 MAX_STREAMS = 16
 _TOKEN_PATH = re.compile(r"^/s/([A-Za-z0-9_-]{16,64})$")
+_VIDEO_PATH = re.compile(r"^/v/([A-Za-z0-9_-]{16,64})$")
+MAX_VIDEOS = 4
 
 
 class Stream:
@@ -107,6 +110,7 @@ class StreamServer:
 
     def __init__(self) -> None:
         self._streams: OrderedDict[str, Stream] = OrderedDict()
+        self._videos: OrderedDict[str, RemoteVideo] = OrderedDict()
         self._lock = threading.Lock()
         server = self
 
@@ -139,6 +143,14 @@ class StreamServer:
                 del self._streams[old]
         return self.url_for(stream)
 
+    def add_video(self, video: RemoteVideo) -> str:
+        """Serves a video from YouTube's servers at /v/<token> (the last few stay available)."""
+        with self._lock:
+            self._videos[video.token] = video
+            while len(self._videos) > MAX_VIDEOS:
+                self._videos.popitem(last=False)
+        return f"http://127.0.0.1:{self.port}/v/{video.token}"
+
     def url_for(self, stream: Stream) -> str:
         return f"http://127.0.0.1:{self.port}/s/{stream.token}"
 
@@ -151,6 +163,15 @@ class StreamServer:
         self._httpd.server_close()
 
     def _serve(self, request: BaseHTTPRequestHandler, body: bool) -> None:
+        video = _VIDEO_PATH.match(request.path)
+        if video:
+            with self._lock:
+                remote = self._videos.get(video.group(1))
+            if remote is None:
+                request.send_error(404)
+            else:
+                self._serve_video(request, remote, body)
+            return
         match = _TOKEN_PATH.match(request.path)
         with self._lock:
             stream = self._streams.get(match.group(1)) if match else None
@@ -205,6 +226,40 @@ class StreamServer:
                 time.sleep(POLL_SECONDS)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass  # the player seeked or moved on
+
+
+    @staticmethod
+    def _serve_video(request: BaseHTTPRequestHandler, video: RemoteVideo, body: bool) -> None:
+        size = video.size
+        byte_range = parse_range(request.headers.get("Range"), size) if size is not None else None
+        if byte_range == "invalid":
+            request.send_response(416)
+            request.send_header("Content-Range", f"bytes */{size}")
+            request.send_header("Content-Length", "0")
+            request.end_headers()
+            return
+        start, end = byte_range if isinstance(byte_range, tuple) else (0, size - 1 if size is not None else None)
+        request.send_response(206 if byte_range else 200)
+        request.send_header("Content-Type", video.mime)
+        request.send_header("Cache-Control", "no-store")
+        if size is not None:
+            request.send_header("Accept-Ranges", "bytes")
+            request.send_header("Content-Length", str(end - start + 1))
+        if byte_range:
+            request.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        request.end_headers()
+        if not body:
+            return
+        chunks = read_range(video, start, end)
+        try:
+            for chunk in chunks:
+                request.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass  # the player seeked, or the video was closed
+        except SourceError as e:
+            print(f"video: {e}", file=sys.stderr)
+        finally:
+            chunks.close()
 
 
 def _is_for(stream: Stream, dest_dir: str, basename: str) -> bool:
@@ -293,6 +348,13 @@ class StreamService:
 
         stream, url, duration_ms = self._start_download(server, source_id, dest_dir, basename)
         return self._result(url, stream, cached=False, duration_ms=duration_ms)
+
+    def open_video(self, source_id: str, dest_dir: str) -> dict[str, Any]:
+        """The song's video (muted, shown alongside the audio): a local URL, nothing downloaded."""
+        os.makedirs(dest_dir, exist_ok=True)
+        video = resolve_video(self._fetcher, source_id, dest_dir)
+        url = self.server().add_video(video)
+        return {"url": url, "mime": video.mime, "width": video.width, "height": video.height}
 
     def prefetch(self, source_id: str, dest_dir: str, basename: str) -> dict[str, Any]:
         """Fetches a song that will probably play next, so it can start instantly.

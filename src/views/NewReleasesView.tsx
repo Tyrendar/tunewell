@@ -1,13 +1,13 @@
 import { useEffect } from "react";
-import { followStore, useFollowing, type FollowedRelease } from "../artists/followStore";
+import { followStore, useFollowing, type FollowedRelease, type FollowedUpload } from "../artists/followStore";
 import { ReleaseShelf, Shelf, TrackShelf } from "../components/home/Shelves";
-import { ArtistTile } from "../components/search/ResultTiles";
+import { ArtistTile, ChannelTile } from "../components/search/ResultTiles";
 import { EmptyState } from "../components/ui/EmptyState";
 import { SparkleIcon } from "../components/ui/icons";
 import { PageHeader } from "../components/ui/PageHeader";
 import { recommendationsStore, useRecommendations } from "../recommendations/store";
 
-/** New releases: from artists you follow, then your artists, then what's new and trending everywhere. */
+/** New releases: from artists and channels you follow, then your artists, then what's new and trending everywhere. */
 export function NewReleasesView() {
   const r = useRecommendations();
   const f = useFollowing();
@@ -22,6 +22,7 @@ export function NewReleasesView() {
   const updating = r.updating || f.checking;
   // Seen on this visit: still marked until the page is left.
   const newCount = f.releases.filter((x) => x.foundAt > f.seenAt).length;
+  const newUploads = f.uploads.filter((x) => x.foundAt > f.seenAt).length;
   const followedIds = new Set(f.releases.map((x) => x.id));
 
   return (
@@ -40,13 +41,15 @@ export function NewReleasesView() {
         </button>
       </PageHeader>
       {r.error && <p className="text-sm text-danger">Couldn't update: {r.error}</p>}
-      {f.error && <p className="text-sm text-danger">Couldn't check the artists you follow: {f.error}</p>}
+      {f.error && <p className="text-sm text-danger">Couldn't check the artists and channels you follow: {f.error}</p>}
 
-      {f.loaded && f.artists.length === 0 ? (
+      {f.loaded && f.artists.length === 0 && f.channels.length === 0 && (
         <p className="rounded-xl border border-line px-4 py-3 text-sm text-muted">
-          Follow artists from their pages to see their new music here first.
+          Follow artists from their pages, or channels (podcasts, audiobooks, video essays) found in Search, to see what
+          they release here first.
         </p>
-      ) : (
+      )}
+      {f.artists.length > 0 && (
         <>
           <ReleaseShelf
             title="From artists you follow"
@@ -57,14 +60,34 @@ export function NewReleasesView() {
           {f.loaded && f.releases.length === 0 && !f.checking && (
             <p className="text-sm text-muted">No new music from the artists you follow yet.</p>
           )}
-          {f.artists.length > 0 && (
-            <Shelf title="Following" subtitle={`${f.artists.length} ${f.artists.length === 1 ? "artist" : "artists"}`}>
-              {f.artists.map((a) => (
-                <ArtistTile key={a.id} artist={a} />
-              ))}
-            </Shelf>
+        </>
+      )}
+      {f.channels.length > 0 && (
+        <>
+          <TrackShelf
+            title="From channels you follow"
+            subtitle={newUploads > 0 ? `${newUploads} new since you last looked` : "Their latest uploads"}
+            tracks={f.uploads}
+            isNew={(x) => ((x as FollowedUpload).foundAt ?? 0) > f.seenAt}
+          />
+          {f.loaded && f.uploads.length === 0 && !f.checking && (
+            <p className="text-sm text-muted">No new uploads from the channels you follow in the last month.</p>
           )}
         </>
+      )}
+      {f.artists.length > 0 && (
+        <Shelf title="Artists you follow" subtitle={`${f.artists.length} ${f.artists.length === 1 ? "artist" : "artists"}`}>
+          {f.artists.map((a) => (
+            <ArtistTile key={a.id} artist={a} />
+          ))}
+        </Shelf>
+      )}
+      {f.channels.length > 0 && (
+        <Shelf title="Channels you follow" subtitle={`${f.channels.length} ${f.channels.length === 1 ? "channel" : "channels"}`}>
+          {f.channels.map((c) => (
+            <ChannelTile key={c.id} channel={{ ...c, subscribers: null, description: null }} />
+          ))}
+        </Shelf>
       )}
 
       {(empty || (!n && !r.loading && !r.updating)) && (

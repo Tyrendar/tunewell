@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
 import { errorMessage } from "../lib/errors";
 import { toSourceError } from "../sources/tauriSource";
-import type { Album, ArtistPage, ArtistRef, ArtistSummary } from "../sources/types";
+import { SourceError, type Album, type ArtistPage, type ArtistRef, type ArtistSummary } from "../sources/types";
 
 export interface ArtistApi {
   find(name: string): Promise<ArtistSummary>;
@@ -27,7 +27,7 @@ export const artistApi: ArtistApi = {
 /** Pages and albums are kept this long (going back is instant; they're fetched live otherwise). */
 export const ARTIST_CACHE_MS = 10 * 60 * 1000;
 
-type Load<T> = { status: "loading" | "ready" | "error"; value: T | null; error: string | null };
+type Load<T> = { status: "loading" | "ready" | "error"; value: T | null; error: string | null; /** The source's error code. */ code?: string };
 
 export interface ArtistState {
   /** The artist being shown. */
@@ -83,7 +83,7 @@ export function createArtistStore(api: ArtistApi, now: () => number = Date.now) 
         idsByName.set(nameKey(page.name), page.id);
         if (mine === request) set({ page: { status: "ready", value: page, error: null } });
       } catch (e) {
-        if (mine === request) set({ page: { status: "error", value: null, error: errorMessage(e) } });
+        if (mine === request) set({ page: { status: "error", value: null, error: errorMessage(e), code: e instanceof SourceError ? e.code : undefined } });
       }
     },
 

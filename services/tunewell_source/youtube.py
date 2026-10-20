@@ -70,9 +70,11 @@ def make_client() -> YTMusic:
 
 
 class YouTubeMusicSource:
-    def __init__(self, client: Any | None = None) -> None:
+    def __init__(self, client: Any | None = None, channels: Any | None = None) -> None:
         # The client is injectable so tests can run without network access.
         self._client = client
+        # Channel search (youtube_channel.YouTubeChannels): searched alongside, when given.
+        self._channels = channels
 
     @property
     def client(self) -> Any:
@@ -114,7 +116,12 @@ class YouTubeMusicSource:
         Songs are required (their failure is the search's failure); the other kinds are extras.
         A pasted video link finds that video; a pasted playlist link finds that playlist.
         """
-        empty = {"songs": [], "artists": [], "albums": [], "playlists": []}
+        empty = {"songs": [], "artists": [], "albums": [], "playlists": [], "channels": []}
+        if self._channels is not None and isinstance(query, str):
+            from .youtube_channel import channel_url_from_link
+
+            if channel_url_from_link(query):  # a pasted channel link finds that channel
+                return {**empty, "channels": self._channels.search(query)}
         if isinstance(query, str) and video_id_from_link(query) is None and "list=" in query:
             from .youtube_playlist import playlist_id_from
 
@@ -122,15 +129,18 @@ class YouTubeMusicSource:
             preview.pop("tracks", None)
             preview.pop("truncated", None)
             return {**empty, "playlists": [_playlist_summary_of(preview)]}
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=5) as pool:
             songs_job = pool.submit(self.search, query)  # validates; songs + videos, merged as before
             q = query.strip() if isinstance(query, str) else ""
             jobs = {kind: pool.submit(_call, lambda kind=kind: self.client.search(q, filter=kind, limit=ALL_LIMITS[kind])) for kind in ALL_LIMITS}
+            channels_job = pool.submit(self._channels.search, q) if self._channels is not None and q else None
             songs = songs_job.result()
             if video_id_from_link(query):
                 return {**empty, "songs": songs}
             raw = {kind: _optional(job, [], f"{kind} search") or [] for kind, job in jobs.items()}
+            channels = _optional(channels_job, [], "channel search") if channels_job else []
         return {
+            "channels": channels,
             "songs": songs,
             "artists": [a for a in (_artist_summary(r) for r in raw["artists"]) if a][: ALL_LIMITS["artists"]],
             "albums": [r for r in (_album_result(i) for i in raw["albums"]) if r][: ALL_LIMITS["albums"]],

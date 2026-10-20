@@ -2,8 +2,8 @@
 //! This file knows how to start that service; it knows nothing about YouTube's APIs.
 
 use super::{
-    Album, ArtistPage, ArtistSummary, ArtworkUrls, AudioStream, DiscoverFeed, ErrorCode, MusicSource, PlaylistPreview, PlaylistRead,
-    PlaylistReadStart, SearchAll, SearchResult, Service, Sidecar, SidecarConfig, SidecarError, SourceError, SourceTrack,
+    Album, ArtistPage, ChannelPage, ArtistSummary, ArtworkUrls, AudioStream, DiscoverFeed, ErrorCode, MusicSource, PlaylistPreview, PlaylistRead,
+    PlaylistReadStart, SearchAll, SearchResult, Service, Sidecar, SidecarConfig, SidecarError, SkipSegment, SourceError, SourceTrack, VideoStream,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -121,6 +121,9 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
         for p in &mut found.playlists {
             p.artwork_url = self.large(p.artwork_url.take());
         }
+        for c in &mut found.channels {
+            c.artwork_url = self.large(c.artwork_url.take());
+        }
         Ok(found)
     }
 
@@ -169,6 +172,15 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
         Ok(album)
     }
 
+    fn get_channel(&self, channel_id: &str) -> Result<ChannelPage, SourceError> {
+        let mut page: ChannelPage = self.call("get_channel", json!({ "channel_id": channel_id.trim() }))?;
+        page.artwork_url = self.large(page.artwork_url);
+        for upload in &mut page.uploads {
+            upload.track = self.with_artwork_sizes(upload.track.clone());
+        }
+        Ok(page)
+    }
+
     fn open_stream(&self, source_id: &str, dest_dir: &Path, basename: &str) -> Result<AudioStream, SourceError> {
         let params = json!({ "source_id": source_id, "dest_dir": dest_dir, "basename": basename });
         call(&self.audio_service, "open_stream", params, STREAM_TIMEOUT)
@@ -199,6 +211,15 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
     fn updates(&self, action: &str) -> Result<Value, SourceError> {
         // On the audio service: that's where yt-dlp runs (on Android both share one Python).
         call(&self.audio_service, "updates", json!({ "action": action }), REQUEST_TIMEOUT)
+    }
+
+    fn skip_segments(&self, source_id: &str) -> Result<Vec<SkipSegment>, SourceError> {
+        self.call("sponsor_segments", json!({ "source_id": source_id.trim() }))
+    }
+
+    fn open_video(&self, source_id: &str, work_dir: &Path) -> Result<VideoStream, SourceError> {
+        // On the audio service: its local server passes the video through.
+        call(&self.audio_service, "open_video", json!({ "source_id": source_id, "dest_dir": work_dir }), STREAM_TIMEOUT)
     }
 
     fn prefetch(&self, source_id: &str, dest_dir: &Path, basename: &str) -> Result<(), SourceError> {
@@ -381,6 +402,19 @@ mod tests {
     const DISCOVER_CONTRACT: &str = include_str!("../../../contracts/discover.json");
     const SEARCH_ALL_CONTRACT: &str = include_str!("../../../contracts/search_all.json");
     const PREVIEW_CONTRACT: &str = include_str!("../../../contracts/playlist_preview.json");
+    const CHANNEL_CONTRACT: &str = include_str!("../../../contracts/channel_page.json");
+
+    #[test]
+    fn reads_the_python_channel_contract() {
+        let page: ChannelPage = serde_json::from_str(CHANNEL_CONTRACT).expect("Rust must read the channel page Python writes");
+        assert_eq!((page.name.as_str(), page.subscribers, page.uploads.len()), ("Kurzgesagt – In a Nutshell", Some(25_700_000), 2));
+        assert_eq!((page.uploads[0].track.source_id.as_str(), page.uploads[0].published_at), ("_y9JuojAIg0", Some(1_791_504_000_000)));
+        let rust = serde_json::to_value(&page).unwrap();
+        let python: Value = serde_json::from_str(CHANNEL_CONTRACT).unwrap();
+        for key in python["uploads"][0].as_object().unwrap().keys() {
+            assert!(rust["uploads"][0].get(key).is_some(), "Rust drops uploads[].{key}");
+        }
+    }
 
     #[test]
     fn reads_the_python_search_all_and_playlist_preview_contracts() {

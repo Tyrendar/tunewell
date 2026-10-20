@@ -44,6 +44,7 @@ pub const SPECS: &[Spec] = &[
     Spec { key: NOTIFY_SONG_CHANGE, name: "notifyOnSongChange", kind: Kind::Bool, default: "true" },
     Spec { key: START_MINIMIZED, name: "startMinimized", kind: Kind::Bool, default: "false" },
     Spec { key: "app.theme", name: "theme", kind: Kind::Choice(&["dark", "light", "system"]), default: "dark" },
+    Spec { key: "playback.skip_sponsors", name: "skipSponsors", kind: Kind::Bool, default: "true" },
     Spec { key: "playback.default_volume", name: "defaultVolume", kind: Kind::Int { min: 0, max: 100 }, default: "80" },
     Spec { key: "playback.shuffle_on_start", name: "shuffleOnStart", kind: Kind::Choice(&["off", "remember"]), default: "off" },
     Spec { key: "playback.repeat_on_start", name: "repeatOnStart", kind: Kind::Choice(&["off", "remember"]), default: "off" },

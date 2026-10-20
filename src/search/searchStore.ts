@@ -1,17 +1,19 @@
 import { SourceError, type MusicSource, type SearchResult } from "../sources";
-import type { ArtistSummary, PlaylistResult, Release } from "../sources/types";
+import type { ArtistSummary, ChannelSummary, PlaylistResult, Release } from "../sources/types";
 
 /** Which kind of result the Search page shows. */
-export type SearchFilter = "all" | "songs" | "artists" | "albums" | "playlists";
+export type SearchFilter = "all" | "songs" | "artists" | "albums" | "playlists" | "channels";
 
 /** Results other than songs (from sources that have them). */
 export interface MoreResults {
   artists: ArtistSummary[];
   albums: Release[];
   playlists: PlaylistResult[];
+  /** Channels of any kind: podcasts, audiobooks, video essays, ... */
+  channels: ChannelSummary[];
 }
 
-const NO_MORE: MoreResults = { artists: [], albums: [], playlists: [] };
+const NO_MORE: MoreResults = { artists: [], albums: [], playlists: [], channels: [] };
 
 /**
  * Search state, kept outside React so it survives navigating away from the
@@ -79,7 +81,7 @@ export function createSearchStore(source: MusicSource, debounceMs = DEBOUNCE_MS,
   const searchSource = async (query: string): Promise<Found> => {
     if (source.searchAll) {
       const { songs, ...more } = await source.searchAll(query);
-      return { results: songs, more };
+      return { results: songs, more: { ...NO_MORE, ...more, channels: more.channels ?? [] } };
     }
     return { results: await source.search(query), more: NO_MORE };
   };

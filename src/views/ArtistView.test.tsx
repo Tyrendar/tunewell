@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import album from "../../contracts/album.json";
 import artistPage from "../../contracts/artist_page.json";
+import channelPage from "../../contracts/channel_page.json";
 
 // Only Rust is faked; YouTube's answers are the shared contract samples.
 const calls: { command: string; args: Record<string, unknown> }[] = [];
@@ -12,10 +13,12 @@ vi.mock("@tauri-apps/api/core", () => ({
     calls.push({ command, args });
     if (command === "source_find_artist") return { id: artistPage.id, name: "Radiohead", artworkUrl: null };
     if (command === "source_get_artist") {
+      if (args.artistId === "UCsXVk37bltHxD1rDPwtNM8Q") throw { code: "source", message: "unexpected response from YouTube Music" };
       if (failArtist) throw { code: "network", message: "could not reach YouTube Music" };
       return artistPage;
     }
     if (command === "source_get_album") return album;
+    if (command === "source_get_channel") return channelPage;
     if (command === "player_prepare") return new Promise(() => {});
     return null;
   }),
@@ -50,6 +53,14 @@ describe("artist page", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Thom Yorke" }));
     expect(navigated).toEqual([["artist", { name: "Thom Yorke", id: "UCtHomYorkeThomYorke0001" }]]);
+  });
+
+  it("a channel that isn't a music artist (a video's uploader) opens as a channel page", async () => {
+    const { ArtistView } = await import("./ArtistView");
+    render(<ArtistView onNavigate={() => {}} artist={{ name: "Kurzgesagt", id: "UCsXVk37bltHxD1rDPwtNM8Q" }} />);
+    expect(await screen.findByRole("region", { name: "Latest uploads" })).toBeTruthy();
+    expect(screen.getByText("Channel")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Follow" })).toBeTruthy();
   });
 
   it("a failure says why, and Try again recovers", async () => {

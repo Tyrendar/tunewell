@@ -17,9 +17,14 @@ import {
   QueueIcon,
   RepeatIcon,
   RetryIcon,
+  CloseIcon,
+  ExpandIcon,
   ShuffleIcon,
+  VideoIcon,
   VolumeIcon,
 } from "../ui/icons";
+import { videoMode, useVideoMode } from "../../player/video";
+import { VideoView } from "../player/VideoView";
 import { Slider } from "../ui/Slider";
 import { platform } from "../../platform";
 
@@ -46,6 +51,7 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
   const canSeek = s.status === "ready" || playing;
   const shownPosition = preview ?? s.positionSec;
   const hue = s.track ? hueFromString(s.track.sourceId) : 0;
+  const videoOn = useVideoMode();
 
   return (
     <footer
@@ -181,6 +187,15 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
       {/* Volume + queue */}
       <div className="flex items-center justify-end gap-2">
         <IconButton
+          label={videoOn ? "Back to audio only" : "Show video"}
+          tooltip="Video"
+          pressed={videoOn}
+          disabled={!s.track}
+          onClick={videoMode.toggle}
+        >
+          <VideoIcon size={18} />
+        </IconButton>
+        <IconButton
           label={queueOpen ? "Hide queue" : "Show queue"}
           tooltip="Queue"
           pressed={queueOpen}
@@ -201,7 +216,43 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
           onChange={(v) => void playerActions.setVolume(v / 100)}
         />
       </div>
+      {videoOn && s.track && <VideoPanel track={s.track} />}
     </footer>
+  );
+}
+
+/** The video, floating above the player bar's right end; two sizes. */
+function VideoPanel({ track }: { track: NonNullable<ReturnType<typeof usePlayerState>["track"]> }) {
+  const [large, setLarge] = useState(false);
+  return (
+    <div
+      role="region"
+      aria-label="Video"
+      className={`fixed bottom-24 right-4 z-30 overflow-hidden rounded-xl border border-line bg-black shadow-2xl shadow-black/50
+        ${large ? "w-[min(56rem,calc(100vw-2rem))]" : "w-[min(26rem,calc(100vw-2rem))]"}`}
+    >
+      <VideoView track={track} className="aspect-video w-full" />
+      <div className="absolute right-2 top-2 flex gap-1">
+        <button
+          type="button"
+          aria-label={large ? "Smaller video" : "Larger video"}
+          title={large ? "Smaller" : "Larger"}
+          onClick={() => setLarge((v) => !v)}
+          className="rounded-full bg-black/60 p-1.5 text-white/80 hover:text-white"
+        >
+          <ExpandIcon size={16} />
+        </button>
+        <button
+          type="button"
+          aria-label="Back to audio only"
+          title="Audio only"
+          onClick={() => videoMode.set(false)}
+          className="rounded-full bg-black/60 p-1.5 text-white/80 hover:text-white"
+        >
+          <CloseIcon size={16} />
+        </button>
+      </div>
+    </div>
   );
 }
 

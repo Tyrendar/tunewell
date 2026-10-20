@@ -11,8 +11,11 @@ import { playerActions, usePlayerState } from "../player/usePlayer";
 import { queue } from "../queue/useQueue";
 import type { ArtistPage, Release, SourceTrack } from "../sources/types";
 import { buttonRow } from "../components/ui/buttonRow";
+import { ChannelView } from "./ChannelView";
 
 const POPULAR_SHOWN = 5;
+
+const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 
 /** An artist's page: popular songs, albums, singles, songs they appear on, similar artists. */
 export function ArtistView({ artist, onNavigate }: ViewProps) {
@@ -34,6 +37,11 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
   const page = s.page.value;
 
   if (s.page.status === "error") {
+    // Channels that aren't music artists (podcasts, video essays, ...) have no artist page:
+    // their channel page is shown instead. Video results credit their channel like an artist.
+    // A network problem is just reported (it would fail for the channel page too).
+    const unreachable = s.page.code === "network" || s.page.code === "timeout";
+    if (artist.id && CHANNEL_ID.test(artist.id) && !unreachable) return <ChannelView channel={{ channelId: artist.id, name: artist.name }} onNavigate={onNavigate} />;
     return (
       <EmptyState
         icon={AlertIcon}

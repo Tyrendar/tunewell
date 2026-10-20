@@ -61,3 +61,12 @@ export function formatBytes(bytes: number): string {
   const gb = bytes / 1024 ** 3;
   return `${gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10} GB`;
 }
+
+/** 25700000 -> "25.7M", 5060 -> "5.1K", 840 -> "840". */
+export function formatCount(n: number): string {
+  const short = (v: number, unit: string) => `${v >= 100 ? Math.round(v) : Math.round(v * 10) / 10}${unit}`;
+  if (n >= 1_000_000_000) return short(n / 1_000_000_000, "B");
+  if (n >= 1_000_000) return short(n / 1_000_000, "M");
+  if (n >= 1_000) return short(n / 1_000, "K");
+  return String(n);
+}

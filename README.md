@@ -13,11 +13,14 @@ YouTube interfaces and isn't distributed.
 
 **Both apps**
 
-- **Search** songs, artists, albums and playlists (filters: All / Songs / Artists / Albums / Playlists),
-  or paste a YouTube link.
+- **Search** songs, artists, albums, playlists and channels (filters: All / Songs / Artists / Albums /
+  Playlists / Channels), or paste a YouTube video, playlist or channel link.
 - **Artist pages:** popular songs, albums, singles & EPs, songs they appear on, similar artists.
-  **Follow** artists: their new releases are checked in the background and shown first under
-  *New releases*, with a badge until you've seen them.
+- **Channel pages** for any YouTube channel (podcasts, audiobooks, video essays, ...): latest
+  uploads, playable like songs. A video's channel name opens its channel page.
+- **Follow** artists and channels: new releases and uploads are checked in the background and
+  shown first under *New releases* (artists and channels in separate lists), with a badge until
+  you've seen them.
 - **Home:** recently played, plus recommendations built locally from your listening (plays,
   completion, skips, favorites, playlist additions): recommended for you, discover, rediscover,
   new releases and trending.
@@ -28,6 +31,13 @@ YouTube interfaces and isn't distributed.
   **Favorites** works like a playlist and is shown first among them.
 - **Import** a public YouTube playlist (and update it later), or a Spotify playlist from an
   exported CSV file.
+- **Show video:** switch the playing song, podcast or video essay to its video and back at any
+  time (player bar on Windows, full-screen player on Android). The audio keeps playing as it is;
+  the video (at most 480p, muted) follows it and is streamed only while shown, never downloaded.
+- **SponsorBlock:** sponsor reads, self-promotion, subscribe reminders and the non-music parts of
+  music videos are skipped, as marked by SponsorBlock's community (only a 4-character hash prefix
+  of the video id is sent). After a skip, **Play it** is offered for 2 seconds: it goes back to
+  where the skip started and plays that part. Can be turned off in Settings > Playback.
 - **Queue:** play next, add to queue, reorder, shuffle and repeat. Shuffle plays every song once
   before repeating any, songs not heard in the last week first, and reshuffles each round on repeat.
 - **Cache:** every played song is kept for offline replay, with a size limit and expiry;

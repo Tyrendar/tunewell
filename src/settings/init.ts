@@ -6,6 +6,7 @@ import { connectPersistence, parseSaved, restorePlayback } from "../queue/persis
 import { connectPrefetch } from "../queue/prefetch";
 import { connectRecovery } from "../queue/recovery";
 import { queue } from "../queue/useQueue";
+import { sponsorBlock } from "../player/useSponsorBlock";
 import { recentPlays } from "../queue/recentPlays";
 import { libraryApi } from "../library/libraryApi";
 import { settingsStore, type Settings } from "./settingsStore";
@@ -37,6 +38,8 @@ function startReliability(): () => void {
   const persistence = connectPersistence(queue, player, (value) => {
     void invoke("state_set", { key: "playback", value }).catch((e) => console.warn("Couldn't save the queue:", e));
   });
+  // Skip sponsor reads and the like (SponsorBlock).
+  const stopSponsorBlock = sponsorBlock.start();
   // Fetch the next song ahead of time so it starts without a pause.
   const stopPrefetch = connectPrefetch(player, queue, (track) => {
     void invoke("player_prefetch", { track }).catch((e) => console.warn("Prefetch failed:", e));
@@ -47,6 +50,7 @@ function startReliability(): () => void {
   window.addEventListener("pagehide", persistence.flush);
   return () => {
     stopRecovery();
+    stopSponsorBlock();
     stopPrefetch();
     persistence.stop();
     document.removeEventListener("visibilitychange", flushIfHidden);

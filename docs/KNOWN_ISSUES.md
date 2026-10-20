@@ -52,7 +52,9 @@ development sandbox and needs checking on Windows.
   from a song search (songs crediting the artist, but not as main artist), so it can miss some.
   Songs saved before artist pages existed find their artist by name, which can pick the wrong
   one when two artists share a name. Pages are fetched live and remembered for 10 minutes.
-  Followed artists are checked for new releases at startup and every 6 hours while the app is open.
+  Followed artists and channels are checked at startup and every 6 hours while the app is open.
+  Channel pages list a channel's latest 30 uploads (its Videos tab), read with yt-dlp from YouTube
+  itself; upload dates are YouTube's approximate "3 days ago". Live streams are left out.
 
 - **Spotify import is from an exported CSV file**, not a playlist link. Since February 2026,
   Spotify only gives an app the songs of playlists the signed-in user owns or collaborates on,

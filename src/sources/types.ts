@@ -117,6 +117,25 @@ export interface SearchAll {
   artists: ArtistSummary[];
   albums: Release[];
   playlists: PlaylistResult[];
+  /** YouTube channels of any kind (absent from sources without channels). */
+  channels?: ChannelSummary[];
+}
+
+/** A channel: podcasts, audiobooks, video essays, ... (mirrors Rust ChannelSummary). */
+export interface ChannelSummary {
+  id: string;
+  name: string;
+  artworkUrl: string | null;
+  subscribers: number | null;
+  description: string | null;
+}
+
+/** One upload of a channel: playable, with when it was published (approximate, if known). */
+export type ChannelUpload = SourceTrack & { publishedAt: number | null };
+
+/** A channel with its latest uploads, newest first. */
+export interface ChannelPage extends ChannelSummary {
+  uploads: ChannelUpload[];
 }
 
 /** A public playlist with (some of) its songs, for browsing without importing. */

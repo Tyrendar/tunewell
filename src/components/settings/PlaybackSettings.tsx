@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useSettings, type StartMode } from "../../settings/settingsStore";
 import { Slider } from "../ui/Slider";
 import { saveSetting } from "./ApplicationSettings";
-import { SelectBox, SettingRow } from "./controls";
+import { SelectBox, SettingRow, Switch } from "./controls";
 
 const START_MODES = [
   ["off", "Off"],
@@ -49,6 +49,17 @@ export function PlaybackSettings() {
           options={START_MODES}
           disabled={!settings}
           onChange={(v) => void saveSetting("repeatOnStart", v)}
+        />
+      </SettingRow>
+      <SettingRow
+        label="Skip sponsors"
+        detail="Skips sponsor reads, self-promotion, subscribe reminders and the non-music parts of music videos, as marked by SponsorBlock's community. Play it brings a skipped part back. Only a short code derived from the video is sent, never which video it is."
+      >
+        <Switch
+          label="Skip sponsors"
+          checked={settings?.skipSponsors ?? true}
+          disabled={!settings}
+          onChange={(v) => void saveSetting("skipSponsors", v)}
         />
       </SettingRow>
     </div>

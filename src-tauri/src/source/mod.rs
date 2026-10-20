@@ -85,6 +85,41 @@ pub struct SearchAll {
     pub artists: Vec<ArtistSummary>,
     pub albums: Vec<Release>,
     pub playlists: Vec<PlaylistResult>,
+    /// YouTube channels of any kind (podcasts, audiobooks, video essays, ...).
+    #[serde(default)]
+    pub channels: Vec<ChannelSummary>,
+}
+
+/// A channel (not necessarily a music artist).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelSummary {
+    pub id: String,
+    pub name: String,
+    pub artwork_url: Option<String>,
+    pub subscribers: Option<u64>,
+    pub description: Option<String>,
+}
+
+/// A channel with its latest uploads, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelPage {
+    pub id: String,
+    pub name: String,
+    pub artwork_url: Option<String>,
+    pub subscribers: Option<u64>,
+    pub description: Option<String>,
+    pub uploads: Vec<ChannelUpload>,
+}
+
+/// One upload: a playable track, and when it was published (approximate; None if unknown).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelUpload {
+    #[serde(flatten)]
+    pub track: SourceTrack,
+    pub published_at: Option<i64>,
 }
 
 /// A public playlist with (some of) its songs, for browsing without importing.
@@ -199,6 +234,29 @@ pub struct AudioStream {
     pub cached: bool,
 }
 
+/// A part of a video marked as skippable (SponsorBlock): sponsor reads, self-promotion, ...
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkipSegment {
+    /// Seconds from the start.
+    pub start: f64,
+    pub end: f64,
+    pub category: String,
+    /// Length of the video the segment was marked on (another upload of the song can differ).
+    pub video_duration: Option<f64>,
+}
+
+/// A track's video, shown muted alongside the audio (nothing is downloaded).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoStream {
+    /// URL the video element loads (the local server, passing the video through).
+    pub url: String,
+    pub mime: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
 impl From<&SourceTrack> for crate::db::models::NewTrack {
     fn from(t: &SourceTrack) -> Self {
         Self {
@@ -284,6 +342,11 @@ pub trait MusicSource: Send + Sync {
         Err(SourceError::new(ErrorCode::Unavailable, "this music source has no albums"))
     }
 
+    /// A channel's page with its latest uploads, by the source's channel id.
+    fn get_channel(&self, _channel_id: &str) -> Result<ChannelPage, SourceError> {
+        Err(SourceError::new(ErrorCode::Unavailable, "this music source has no channels"))
+    }
+
     /// Songs, artists, albums and playlists for a search. Sources with songs only return just those.
     fn search_all(&self, query: &str) -> Result<SearchAll, SourceError> {
         Ok(SearchAll { songs: self.search(query)?, ..SearchAll::default() })
@@ -334,6 +397,16 @@ pub trait MusicSource: Send + Sync {
     /// Answers the update status; the default has no updater.
     fn updates(&self, _action: &str) -> Result<serde_json::Value, SourceError> {
         Ok(serde_json::json!({ "supported": false }))
+    }
+
+    /// Parts of the track to skip (sponsor reads and the like). None by default.
+    fn skip_segments(&self, _source_id: &str) -> Result<Vec<SkipSegment>, SourceError> {
+        Ok(Vec::new())
+    }
+
+    /// The track's video, to show alongside its audio. `work_dir` holds the source's own files.
+    fn open_video(&self, _source_id: &str, _work_dir: &Path) -> Result<VideoStream, SourceError> {
+        Err(SourceError::new(ErrorCode::Unavailable, "this music source has no videos"))
     }
 
     /// Downloads a song that will probably play next into `dest_dir` (named `basename`),

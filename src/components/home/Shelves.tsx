@@ -10,6 +10,10 @@ import { ArtistLinks } from "../artists/ArtistLinks";
 import { TrackArtwork } from "../ui/Artwork";
 import { PauseIcon, PlayIcon } from "../ui/icons";
 
+function NewBadge() {
+  return <span className="absolute left-2 top-2 rounded-full bg-brass px-2 py-0.5 text-[11px] font-semibold text-brass-ink">New</span>;
+}
+
 /** A titled row of tiles that scrolls sideways. */
 export function Shelf({ title, subtitle, action, children }: { title: string; subtitle?: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -36,7 +40,20 @@ const PlayBadge = ({ visible, pause }: { visible: boolean; pause: boolean }) => 
 );
 
 /** Songs as tiles; playing one plays the shelf from there. */
-export function TrackShelf({ title, subtitle, tracks, action }: { title: string; subtitle?: string; tracks: SourceTrack[]; action?: ReactNode }) {
+export function TrackShelf({
+  title,
+  subtitle,
+  tracks,
+  action,
+  isNew,
+}: {
+  title: string;
+  subtitle?: string;
+  tracks: SourceTrack[];
+  action?: ReactNode;
+  /** Songs or videos to mark "New". */
+  isNew?: (t: SourceTrack) => boolean;
+}) {
   const p = usePlayerState();
   if (tracks.length === 0) return null;
   return (
@@ -55,6 +72,7 @@ export function TrackShelf({ title, subtitle, tracks, action }: { title: string;
               <div className="relative">
                 <TrackArtwork track={t} size="large" className="w-full rounded-lg" />
                 <PlayBadge visible={isCurrent} pause={showPause} />
+                {isNew?.(t) && <NewBadge />}
               </div>
               <p className={`mt-3 truncate text-sm font-medium ${isCurrent ? "text-brass" : ""}`}>{t.title}</p>
             </button>
@@ -105,9 +123,7 @@ export function ReleaseShelf({
             <div className="relative">
               <TrackArtwork track={{ sourceId: r.id, artworkUrl: r.artworkUrl }} size="large" className="w-full rounded-lg" />
               <PlayBadge visible={loading === r.id} pause={false} />
-              {isNew?.(r) && (
-                <span className="absolute left-2 top-2 rounded-full bg-brass px-2 py-0.5 text-[11px] font-semibold text-brass-ink">New</span>
-              )}
+              {isNew?.(r) && <NewBadge />}
             </div>
             <p className="mt-3 truncate text-sm font-medium">{r.title}</p>
           </button>
