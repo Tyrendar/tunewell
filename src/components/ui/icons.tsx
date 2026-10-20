@@ -136,3 +136,19 @@ export const VideoIcon = (p: IconProps) => (
 export const ExpandIcon = (p: IconProps) => (
   <Svg {...p}><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" /></Svg>
 );
+/** Back 10 seconds: a turning arrow with "10". */
+export const Back10Icon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" />
+    <path d="M4.5 3.5v3.7h3.7" />
+    <text x="12.3" y="15.4" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="currentColor" stroke="none" fontFamily="system-ui, sans-serif">10</text>
+  </Svg>
+);
+/** Forward 10 seconds. */
+export const Forward10Icon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" />
+    <path d="M19.5 3.5v3.7h-3.7" />
+    <text x="11.7" y="15.4" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="currentColor" stroke="none" fontFamily="system-ui, sans-serif">10</text>
+  </Svg>
+);

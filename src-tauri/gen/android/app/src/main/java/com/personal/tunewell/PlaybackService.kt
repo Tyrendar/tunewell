@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -14,6 +15,7 @@ import androidx.media3.session.MediaSessionService
  * Plays the music, also with the app in the background or the screen off: a foreground
  * service with a media session, which gives the media notification, lock-screen controls,
  * Bluetooth/headset buttons, audio focus and pausing when headphones are unplugged.
+ * Besides previous/play/next, the notification has 10 seconds back and forward.
  * The UI drives it through a MediaController (PlayerPlugin).
  */
 class PlaybackService : MediaSessionService() {
@@ -28,12 +30,32 @@ class PlaybackService : MediaSessionService() {
       )
       .setHandleAudioBecomingNoisy(true)
       .setWakeMode(C.WAKE_MODE_NETWORK)
+      .setSeekBackIncrementMs(SKIP_MS)
+      .setSeekForwardIncrementMs(SKIP_MS)
       .build()
     val openApp = PendingIntent.getActivity(
       this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-    session = MediaSession.Builder(this, QueueInUiPlayer(player)).setSessionActivity(openApp).build()
+    val back10 = CommandButton.Builder(CommandButton.ICON_SKIP_BACK_10)
+      .setDisplayName("Back 10 seconds")
+      .setPlayerCommand(Player.COMMAND_SEEK_BACK)
+      .setSlots(CommandButton.SLOT_OVERFLOW)
+      .build()
+    val forward10 = CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_10)
+      .setDisplayName("Forward 10 seconds")
+      .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
+      .setSlots(CommandButton.SLOT_OVERFLOW)
+      .build()
+    session = MediaSession.Builder(this, QueueInUiPlayer(player))
+      .setSessionActivity(openApp)
+      .setMediaButtonPreferences(listOf(back10, forward10))
+      .build()
+  }
+
+  companion object {
+    /** The notification's back / forward buttons skip this much. */
+    const val SKIP_MS = 10_000L
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

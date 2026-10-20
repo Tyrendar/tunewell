@@ -3,7 +3,7 @@ import { platform } from "../platform";
 import { AudioPlayer } from "./AudioPlayer";
 import { NativeMediaElement, nativeMediaSession, tauriBridge } from "./nativeMedia";
 import { tauriResolver } from "./tauriResolver";
-import type { MediaElement } from "./types";
+import type { MediaElement, PlayerState } from "./types";
 
 /** Android plays natively (keeps playing in the background, with media controls). */
 const nativeBridge = platform.isAndroid ? tauriBridge() : null;
@@ -27,3 +27,20 @@ export function usePlayerState() {
 
 /** Player actions for the UI. */
 export const playerActions = player;
+
+/** The 10-second back / forward buttons skip this much. */
+export const SKIP_SEC = 10;
+
+/** Where `sec` back or forward (negative: back) lands, inside the song; null if nothing can be moved. */
+export function skipTarget(s: Pick<PlayerState, "track" | "status" | "positionSec" | "durationSec">, sec: number): number | null {
+  if (!s.track || (s.status !== "playing" && s.status !== "ready")) return null;
+  // Not quite to the end: the song finishes playing rather than being cut off.
+  const end = s.durationSec > 0 ? Math.max(0, s.durationSec - 0.5) : Infinity;
+  return Math.min(Math.max(0, s.positionSec + sec), end);
+}
+
+/** Back or forward by `sec` (negative: back). */
+export function skipBy(sec: number) {
+  const target = skipTarget(player.getState(), sec);
+  if (target !== null) void player.seek(target);
+}

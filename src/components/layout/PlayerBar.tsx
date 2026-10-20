@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { formatDuration } from "../../lib/format";
 import type { PlayerError } from "../../player/types";
-import { playerActions, usePlayerState } from "../../player/usePlayer";
+import { playerActions, skipBy, SKIP_SEC, usePlayerState } from "../../player/usePlayer";
 import { upcoming } from "../../queue/queue";
 import { queue, useQueueState } from "../../queue/useQueue";
 import { TrackArtwork, hueFromString } from "../ui/Artwork";
@@ -9,6 +9,8 @@ import { FavoriteButton } from "../ui/FavoriteButton";
 import { ArtistLinks } from "../artists/ArtistLinks";
 import { songInfo } from "../../tracks/songInfo";
 import {
+  Back10Icon,
+  Forward10Icon,
   MuteIcon,
   NextIcon,
   PauseIcon,
@@ -122,6 +124,9 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
           <IconButton label="Previous" disabled={!s.track} onClick={queue.previous}>
             <PrevIcon size={18} />
           </IconButton>
+          <IconButton label={`Back ${SKIP_SEC} seconds`} disabled={!canSeek} onClick={() => skipBy(-SKIP_SEC)}>
+            <Back10Icon size={20} />
+          </IconButton>
           <button
             type="button"
             onClick={() => void playerActions.togglePlay()}
@@ -146,6 +151,9 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
               <span aria-hidden="true" className="spinner-ring text-brass" />
             )}
           </button>
+          <IconButton label={`Forward ${SKIP_SEC} seconds`} disabled={!canSeek} onClick={() => skipBy(SKIP_SEC)}>
+            <Forward10Icon size={20} />
+          </IconButton>
           <IconButton label="Next" disabled={!hasNext} onClick={queue.next}>
             <NextIcon size={18} />
           </IconButton>

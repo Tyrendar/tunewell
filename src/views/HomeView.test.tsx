@@ -45,7 +45,7 @@ describe("Home", () => {
     expect(calls).not.toContain("recommendation_signals"); // fresh: not rebuilt on opening Home
     fireEvent.click(within(screen.getByRole("region", { name: "Recommended for you" })).getByRole("button", { name: "Play Song r2" }));
     await waitFor(() => expect(prepared).toEqual(["r2"]));
-  });
+  }, 15_000); // the first import of the whole Home page is slow when every test file runs at once
 
   it("Refresh rebuilds them", async () => {
     const { HomeView } = await import("./HomeView");

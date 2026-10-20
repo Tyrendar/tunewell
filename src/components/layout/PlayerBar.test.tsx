@@ -14,6 +14,9 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []) }));
 vi.mock("../../player/usePlayer", () => ({
   usePlayerState: () => playerState,
   playerActions: new Proxy({}, { get: (_t, name) => async (...args: unknown[]) => void log.push(`${String(name)}(${args.join(",")})`) }),
+
+  SKIP_SEC: 10,
+  skipBy: (sec: number) => void log.push(`skipBy(${sec})`),
 }));
 vi.mock("../../queue/useQueue", () => ({
   useQueueState: () => queueState,
@@ -54,8 +57,8 @@ describe("PlayerBar", () => {
     expect(screen.getByText("Radiohead")).toBeTruthy();
     expect(screen.getByText("1:01")).toBeTruthy();
     expect(screen.getByText("4:22")).toBeTruthy();
-    for (const name of ["Pause", "Next", "Previous", "Shuffle: off", "Mute"]) fireEvent.click(screen.getByRole("button", { name }));
-    expect(log).toEqual(["togglePlay()", "next", "previous", "toggleShuffle", "toggleMute()"]);
+    for (const name of ["Pause", "Next", "Previous", "Back 10 seconds", "Forward 10 seconds", "Shuffle: off", "Mute"]) fireEvent.click(screen.getByRole("button", { name }));
+    expect(log).toEqual(["togglePlay()", "next", "previous", "skipBy(-10)", "skipBy(10)", "toggleShuffle", "toggleMute()"]);
   });
 
   it("Next is disabled on the last song unless the queue repeats", () => {

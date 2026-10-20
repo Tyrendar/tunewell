@@ -38,6 +38,8 @@ YouTube interfaces and isn't distributed.
   music videos are skipped, as marked by SponsorBlock's community (only a 4-character hash prefix
   of the video id is sent). After a skip, **Play it** is offered for 2 seconds: it goes back to
   where the skip started and plays that part. Can be turned off in Settings > Playback.
+- **10 seconds back / forward** buttons in the player, and in Android's notification and
+  lock-screen controls (Windows media controls get them too where Windows shows them).
 - **Queue:** play next, add to queue, reorder, shuffle and repeat. Shuffle plays every song once
   before repeating any, songs not heard in the last week first, and reshuffles each round on repeat.
 - **Cache:** every played song is kept for offline replay, with a size limit and expiry;

@@ -1,7 +1,7 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import { FOOTER_NAV, LIBRARY_NAV, PRIMARY_NAV, type NavItem, type ViewId } from "../../navigation";
 import { formatDuration } from "../../lib/format";
-import { playerActions, usePlayerState } from "../../player/usePlayer";
+import { playerActions, skipBy, SKIP_SEC, usePlayerState } from "../../player/usePlayer";
 import { upcoming } from "../../queue/queue";
 import { queue, useQueueState } from "../../queue/useQueue";
 import { useBackToClose } from "../../platform/backHistory";
@@ -12,7 +12,9 @@ import { QueuePanel } from "../queue/QueuePanel";
 import { TrackArtwork } from "../ui/Artwork";
 import { FavoriteButton } from "../ui/FavoriteButton";
 import {
+  Back10Icon,
   ChevronDownIcon,
+  Forward10Icon,
   MoreIcon,
   NextIcon,
   PauseIcon,
@@ -313,12 +315,18 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
         >
           <ShuffleIcon size={22} />
         </button>
-        <button type="button" aria-label="Previous" disabled={!s.track} onClick={queue.previous} className="p-2 disabled:opacity-35">
-          <PrevIcon size={30} />
+        <button type="button" aria-label="Previous" disabled={!s.track} onClick={queue.previous} className="p-1.5 disabled:opacity-35">
+          <PrevIcon size={28} />
+        </button>
+        <button type="button" aria-label={`Back ${SKIP_SEC} seconds`} disabled={!canSeek} onClick={() => skipBy(-SKIP_SEC)} className="p-1.5 disabled:opacity-35">
+          <Back10Icon size={28} />
         </button>
         <PlayButton size="large" />
-        <button type="button" aria-label="Next" disabled={!hasNext} onClick={queue.next} className="p-2 disabled:opacity-35">
-          <NextIcon size={30} />
+        <button type="button" aria-label={`Forward ${SKIP_SEC} seconds`} disabled={!canSeek} onClick={() => skipBy(SKIP_SEC)} className="p-1.5 disabled:opacity-35">
+          <Forward10Icon size={28} />
+        </button>
+        <button type="button" aria-label="Next" disabled={!hasNext} onClick={queue.next} className="p-1.5 disabled:opacity-35">
+          <NextIcon size={28} />
         </button>
         <button
           type="button"

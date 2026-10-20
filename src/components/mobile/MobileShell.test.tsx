@@ -15,6 +15,9 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []) }));
 vi.mock("../../player/usePlayer", () => ({
   usePlayerState: () => playerState,
   playerActions: new Proxy({}, { get: (_t, name) => async () => void log.push(String(name)) }),
+
+  SKIP_SEC: 10,
+  skipBy: (sec: number) => void log.push(`skipBy(${sec})`),
 }));
 vi.mock("../../queue/useQueue", () => ({
   useQueueState: () => queueState,
