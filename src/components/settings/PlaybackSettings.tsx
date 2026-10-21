@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+import { platform } from "../../platform";
 import { useSettings, type StartMode } from "../../settings/settingsStore";
 import { Slider } from "../ui/Slider";
 import { saveSetting } from "./ApplicationSettings";
 import { SelectBox, SettingRow, Switch } from "./controls";
+
+/** Android only: left out of the Windows build. */
+const EqualizerRow = __EQUALIZER__ ? lazy(() => import("../eq/EqualizerRow").then((m) => ({ default: m.EqualizerRow }))) : null;
 
 const START_MODES = [
   ["off", "Off"],
@@ -62,6 +66,11 @@ export function PlaybackSettings() {
           onChange={(v) => void saveSetting("skipSponsors", v)}
         />
       </SettingRow>
+      {EqualizerRow && platform.isAndroid && (
+        <Suspense fallback={null}>
+          <EqualizerRow />
+        </Suspense>
+      )}
     </div>
   );
 }

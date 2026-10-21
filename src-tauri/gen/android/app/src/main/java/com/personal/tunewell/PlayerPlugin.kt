@@ -41,6 +41,12 @@ class VolumeArgs {
 }
 
 @InvokeArg
+class FxArgs {
+  /** JSON: src/audio/dspEngine.ts FxConfig. */
+  lateinit var config: String
+}
+
+@InvokeArg
 class MetadataArgs {
   var title: String? = null
   var artist: String? = null
@@ -118,6 +124,18 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
   fun volume(invoke: Invoke) {
     val args = invoke.parseArgs(VolumeArgs::class.java)
     withPlayer(invoke) { it.volume = args.volume.coerceIn(0f, 1f) }
+  }
+
+  /** Equalizer and loudness settings for the player's audio processor (glides to them). */
+  @Command
+  fun fx(invoke: Invoke) {
+    val args = invoke.parseArgs(FxArgs::class.java)
+    try {
+      AudioFx.config = AudioFx.parse(args.config)
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject("Bad effects settings: ${e.message}")
+    }
   }
 
   /** What the notification and lock screen show; applies to the current song too. */

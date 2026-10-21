@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "../lib/toasts";
-import { player } from "../player/usePlayer";
+import { fxOutput, player } from "../player/usePlayer";
 import * as Q from "../queue/queue";
 import { connectPersistence, parseSaved, restorePlayback } from "../queue/persistence";
 import { connectPrefetch } from "../queue/prefetch";
@@ -26,6 +26,16 @@ async function restoreLastSession() {
 
 /** Keeps playback going after failures, and saves the queue as it changes. */
 function startReliability(): () => void {
+  // Android: the equalizer's settings reach the native player's audio engine (also after a reload).
+  if (__EQUALIZER__ && fxOutput) {
+    const output = fxOutput;
+    void Promise.all([import("../audio/audioFx"), import("../audio/eqStore")])
+      .then(([{ audioFx }, { eqStore }]) => {
+        audioFx.connect(output);
+        return eqStore.load();
+      })
+      .catch((e) => console.warn("Couldn't start the equalizer:", e));
+  }
   const stopRecovery = connectRecovery({
     player,
     queue: {

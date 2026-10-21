@@ -152,3 +152,6 @@ export const Forward10Icon = (p: IconProps) => (
     <text x="11.7" y="15.4" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="currentColor" stroke="none" fontFamily="system-ui, sans-serif">10</text>
   </Svg>
 );
+export const EqualizerIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M6 4v16M12 4v16M18 4v16" /><path d="M4 14h4M10 8h4M16 16h4" /></Svg>
+);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType } from "react";
 import { PlayerBar } from "./components/layout/PlayerBar";
 import { QueuePanel } from "./components/queue/QueuePanel";
 import { AddToPlaylistDialog } from "./components/playlists/AddToPlaylistDialog";
@@ -40,7 +40,7 @@ interface Route {
   channel?: ChannelRef;
 }
 
-const VIEWS: Record<ViewId, ComponentType<ViewProps>> = {
+const VIEWS: Partial<Record<ViewId, ComponentType<ViewProps>>> = {
   home: HomeView,
   search: SearchView,
   library: LibraryView,
@@ -54,6 +54,8 @@ const VIEWS: Record<ViewId, ComponentType<ViewProps>> = {
   playlists: PlaylistsView,
   history: HistoryView,
   settings: SettingsView,
+  // Android only: loaded when first opened, and left out of the Windows build.
+  ...(__EQUALIZER__ && { equalizer: lazy(() => import("./views/EqualizerView").then((m) => ({ default: m.EqualizerView }))) }),
 };
 
 /**
@@ -66,7 +68,7 @@ export default function App() {
   const view = route.view;
   const [queueOpen, setQueueOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
-  const View = VIEWS[view];
+  const View = VIEWS[view] ?? HomeView;
 
   // Hearts appear everywhere, so favorites load at startup.
   useEffect(() => {
@@ -120,7 +122,11 @@ export default function App() {
 
   /** Sub-pages highlight the section they belong to: imports under Playlists, albums/playlists under Search. */
   const section: ViewId = view === "import" || view === "import-youtube" ? "playlists" : view === "collection" || view === "channel" ? "search" : view;
-  const page = <View onNavigate={navigate} playlistId={route.playlistId} artist={route.artist} collection={route.collection} channel={route.channel} />;
+  const page = (
+    <Suspense fallback={null}>
+      <View onNavigate={navigate} playlistId={route.playlistId} artist={route.artist} collection={route.collection} channel={route.channel} />
+    </Suspense>
+  );
 
   if (platform.isTouch) {
     return (

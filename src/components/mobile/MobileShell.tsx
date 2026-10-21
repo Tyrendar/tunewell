@@ -14,6 +14,7 @@ import { FavoriteButton } from "../ui/FavoriteButton";
 import {
   Back10Icon,
   ChevronDownIcon,
+  EqualizerIcon,
   Forward10Icon,
   MoreIcon,
   NextIcon,
@@ -33,7 +34,13 @@ import { Slider } from "../ui/Slider";
 const byId = (id: ViewId) => [...PRIMARY_NAV, ...LIBRARY_NAV, ...FOOTER_NAV].find((n) => n.id === id)!;
 /** Bottom tabs; everything else is under "More". */
 const TABS: NavItem[] = [byId("home"), byId("search"), byId("library"), byId("playlists")];
-const MORE: NavItem[] = [byId("new"), byId("favorites"), byId("history"), byId("settings")];
+const MORE: NavItem[] = [
+  byId("new"),
+  byId("favorites"),
+  byId("history"),
+  ...(__EQUALIZER__ ? [{ id: "equalizer", label: "Equalizer", icon: EqualizerIcon } as const] : []),
+  byId("settings"),
+];
 
 interface MobileShellProps {
   /** The page shown (sub-pages are mapped to their section by the caller). */

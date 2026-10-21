@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { FxOutput } from "../audio/audioFx";
 import { platform } from "../platform";
 import { AudioPlayer } from "./AudioPlayer";
 import { NativeMediaElement, nativeMediaSession, tauriBridge } from "./nativeMedia";
@@ -16,6 +17,10 @@ function createMedia(): MediaElement {
   return audio;
 }
 export const player = new AudioPlayer(createMedia(), tauriResolver);
+
+/** Android: where the equalizer's settings go (the native player's audio engine); null elsewhere. */
+export const fxOutput: FxOutput | null =
+  __EQUALIZER__ && nativeBridge ? (config) => nativeBridge.call("fx", { config: JSON.stringify(config) }) : null;
 
 /** Android's media session (notification, lock screen, headset); null elsewhere. */
 export const nativeSession = nativeBridge ? nativeMediaSession(nativeBridge) : null;

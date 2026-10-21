@@ -8,6 +8,7 @@
 | `npm run test:coverage` | UI and Python tests with coverage reports (`coverage/index.html` for the UI). |
 | `npm run test:live` | Real YouTube: search, lookup, download, stream, artwork sizes. Needs internet. |
 | `cd src-tauri && cargo test --lib perf -- --ignored --nocapture` | Database speed on a generated library of 20,000 songs. |
+| `cd src-tauri/gen/android && ./gradlew :app:testX86_64DebugUnitTest` | The Android equalizer engine (EqEngine.kt) against the TypeScript reference's vectors (`contracts/dsp_vectors.json`, regenerated with `UPDATE_CONTRACTS=1 npx vitest run src/audio`). |
 
 What the suites cover:
 

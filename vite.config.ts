@@ -15,6 +15,10 @@ export default defineConfig({
     watch: { ignored: ["**/src-tauri/**"] },
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
+  define: {
+    // The equalizer is Android's: the Windows build leaves it out (src/globals.d.ts). Tests have it.
+    __EQUALIZER__: JSON.stringify(process.env.TAURI_ENV_PLATFORM === "android" || !!process.env.VITEST),
+  },
   build: {
     // WebView2 on Windows is Chromium-based and always current.
     target: "chrome110",

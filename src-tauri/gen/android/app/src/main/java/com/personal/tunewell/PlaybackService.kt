@@ -1,12 +1,18 @@
 package com.personal.tunewell
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -16,14 +22,24 @@ import androidx.media3.session.MediaSessionService
  * service with a media session, which gives the media notification, lock-screen controls,
  * Bluetooth/headset buttons, audio focus and pausing when headphones are unplugged.
  * Besides previous/play/next, the notification has 10 seconds back and forward.
- * The UI drives it through a MediaController (PlayerPlugin).
+ * The UI drives it through a MediaController (PlayerPlugin). The sound passes through the
+ * app's equalizer and loudness gain (EqProcessor) on its way out.
  */
+@OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
   private var session: MediaSession? = null
 
   override fun onCreate() {
     super.onCreate()
-    val player = ExoPlayer.Builder(this)
+    val renderers = object : DefaultRenderersFactory(this) {
+      override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+        DefaultAudioSink.Builder(context)
+          .setEnableFloatOutput(enableFloatOutput)
+          .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+          .setAudioProcessors(arrayOf(EqProcessor()))
+          .build()
+    }
+    val player = ExoPlayer.Builder(this, renderers)
       .setAudioAttributes(
         AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
         /* handleAudioFocus = */ true,

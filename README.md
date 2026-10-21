@@ -58,6 +58,16 @@ YouTube interfaces and isn't distributed.
 - Background playback with notification and lock-screen controls, headset and Bluetooth
   buttons, audio focus (pauses for calls and other apps; unplugging headphones pauses).
 - **Download** whole playlists (or Favorites) for offline listening; downloaded songs are marked.
+- **Equalizer** (More > Equalizer, or Settings > Playback), for Tunewell's sound only, on every
+  output (speaker, headphones, Bluetooth). **Simple:** ten sliders (31 Hz to 16 kHz) with
+  presets; boosts lower the volume just enough not to distort. **Advanced:** up to 20
+  parametric bands like Peace / Equalizer APO: peak, low/high shelf, low/high-pass and notch,
+  each with frequency, gain and Q, for both channels or left/right only; a preamp (with Auto),
+  a response graph whose points can be dragged, saved presets, and Equalizer APO text import
+  and export (e.g. AutoEQ headphone corrections). A limiter keeps peaks from clipping. It runs
+  inside the native player (`EqProcessor.kt`); its maths is tested against the TypeScript
+  reference (`src/audio/dspEngine.ts`) with shared vectors (`contracts/dsp_vectors.json`). The
+  Windows build leaves the equalizer out entirely (`__EQUALIZER__` in `vite.config.ts`).
 - The YouTube downloader (yt-dlp) updates itself without a new APK.
 - Back closes overlays, then returns to earlier pages; at the start it sends the app to the
   background instead of closing it, so music keeps playing.
@@ -179,6 +189,8 @@ npm run test:live      # real YouTube through the full Rust -> Python chain (nee
 npm run source:search -- "Radiohead"   # try the Python service by hand
 ```
 
+The Android equalizer engine: `cd src-tauri/gen/android && ./gradlew :app:testX86_64DebugUnitTest`.
+
 Database speed on a generated large library (20,000 songs, 100,000 listens):
 `cd src-tauri && cargo test --lib perf -- --ignored --nocapture`. Each song's start time is
 logged, e.g. `[perf] "Karma Police" started 108 ms after it was requested`.
@@ -196,6 +208,7 @@ src/                         React UI (shared by Windows and Android)
   components/                layout (sidebar, player bar), mobile (tabs, mini/full player),
                              tracks (shared song list), playlists, home shelves, queue, ui
   player/                    audio player (WebView) and native player bridge (Android)
+  audio/                     equalizer: filters, presets, APO text, settings, reference engine
   queue/                     queue model, controller, shuffle, recovery, saving, prefetch
   library/ history/          library API, what counts as a play, history
   playlists/ favorites/      stores with instant (optimistic) edits

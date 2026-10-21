@@ -58,6 +58,10 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    testOptions {
+        // The audio engine's tests share their test vectors with the TypeScript engine's.
+        unitTests.all { it.systemProperty("tunewell.contracts", rootProject.projectDir.resolve("../../../contracts").canonicalPath) }
+    }
 }
 
 kotlin {
@@ -162,6 +166,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     testImplementation("junit:junit:4.13.2")
+    // JSON on the JVM for unit tests (Android's own org.json is only there on a device).
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
 }

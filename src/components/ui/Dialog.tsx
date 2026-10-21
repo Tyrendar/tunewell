@@ -60,9 +60,9 @@ export function Dialog({ title, onClose, children }: DialogProps) {
   );
 }
 
-const PRIMARY =
+export const PRIMARY =
   "rounded-full bg-brass px-5 py-2 text-sm font-semibold text-brass-ink disabled:opacity-50";
-const SECONDARY = "rounded-full px-4 py-2 text-sm text-muted hover:text-text";
+export const SECONDARY = "rounded-full px-4 py-2 text-sm text-muted hover:text-text";
 
 interface PromptDialogProps {
   title: string;
