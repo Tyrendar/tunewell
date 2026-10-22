@@ -16,6 +16,7 @@ import {
   playNext,
   playList,
   playNow,
+  queuedNext,
   remove,
   setShuffle,
   upcoming,
@@ -49,11 +50,30 @@ describe("adding", () => {
     expect(view(addToQueue(EMPTY_QUEUE, item("a")))).toEqual({ history: [], current: "a", upcoming: [] });
   });
 
-  it("add appends; play next goes right after current", () => {
-    let s = queue(["a", "b"]);
-    s = addToQueue(s, item("z"));
-    s = playNext(s, item("n"));
-    expect(view(s)).toEqual({ history: [], current: "a", upcoming: ["n", "b", "z"] });
+  it("added songs wait right after the current one, ahead of the list: add at their end, play next at their front", () => {
+    let s = queue(["a", "b", "c"]);
+    s = addToQueue(s, item("d"));
+    expect(view(s).upcoming).toEqual(["d", "b", "c"]);
+    s = addToQueue(s, item("e"));
+    expect(view(s).upcoming).toEqual(["d", "e", "b", "c"]);
+    s = playNext(s, item("f"));
+    expect(view(s)).toEqual({ history: [], current: "a", upcoming: ["f", "d", "e", "b", "c"] });
+    expect(ids(queuedNext(s))).toEqual(["f", "d", "e"]);
+  });
+
+  it("once the added songs play, the next ones you add follow them; the list goes on after", () => {
+    let s = addToQueue(addToQueue(queue(["a", "b", "c"]), item("d")), item("e"));
+    s = advance(s, true).state; // d plays
+    s = addToQueue(s, item("g"));
+    expect(view(s)).toEqual({ history: ["a"], current: "d", upcoming: ["e", "g", "b", "c"] });
+    s = advance(advance(s, true).state, true).state; // e, then g
+    s = addToQueue(s, item("h"));
+    expect(view(s)).toEqual({ history: ["a", "d", "e"], current: "g", upcoming: ["h", "b", "c"] });
+  });
+
+  it("adding several (e.g. a whole album) keeps their order", () => {
+    const s = addAllToQueue(addToQueue(queue(["a", "b"]), item("d")), [item("x"), item("y")]);
+    expect(view(s).upcoming).toEqual(["d", "x", "y", "b"]);
   });
 
   it("play now: becomes current, previous current moves to history, upcoming is kept", () => {
@@ -139,11 +159,14 @@ describe("shuffle", () => {
     expect(ids(s.items)).toEqual(ids(original.items));
   });
 
-  it("songs added while shuffled stay queued after shuffle is turned off", () => {
-    let s = setShuffle(queue(["a", "b", "c", "d"]), true, seeded());
-    s = addToQueue(s, item("z"));
+  it("songs you added stay first, in your order, when shuffle is turned on or off", () => {
+    let s = addToQueue(addToQueue(queue(["a", "b", "c", "d"]), item("y")), item("z"));
+    s = setShuffle(s, true, seeded());
+    expect(view(s).upcoming.slice(0, 2)).toEqual(["y", "z"]);
+    expect([...view(s).upcoming.slice(2)].sort()).toEqual(["b", "c", "d"]);
+    s = addToQueue(s, item("w"));
     s = setShuffle(s, false);
-    expect(view(s).upcoming).toEqual(["b", "c", "d", "z"]);
+    expect(view(s).upcoming).toEqual(["y", "z", "w", "b", "c", "d"]);
   });
 
   it("restores order correctly after advancing while shuffled", () => {

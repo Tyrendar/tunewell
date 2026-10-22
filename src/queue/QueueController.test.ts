@@ -139,14 +139,26 @@ describe("QueueController", () => {
     expect(next(q)).toEqual([]);
   });
 
-  it("play all replaces up next and starts the first song", () => {
+  it("play all replaces up next and starts the first song; songs you added play right after it", () => {
     const { player, q } = setup();
-    q.playNow(track("a"));
-    q.addToQueue(track("old"));
+    q.playAll([track("a"), track("b")]);
+    q.addToQueue(track("mine"));
     q.playAll([track("x"), track("y")]);
     expect(now(q)).toBe("x");
-    expect(next(q)).toEqual(["y"]);
+    expect(next(q)).toEqual(["mine", "y"]);
     expect(player.calls).toEqual(["load a", "load x"]);
+  });
+
+  it("the songs you added are remembered between runs", () => {
+    const { q } = setup();
+    q.playAll([track("a"), track("b")]);
+    q.addToQueue(track("mine"));
+    const saved = q.snapshot();
+    expect(saved.queued).toEqual([1]);
+    const { q: again } = setup();
+    again.restore(saved);
+    again.addToQueue(track("more"));
+    expect(next(again)).toEqual(["mine", "more", "b"]);
   });
 
   it("shuffle-all turns shuffle on and plays the whole list in a random order", () => {

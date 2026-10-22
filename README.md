@@ -48,6 +48,10 @@ YouTube interfaces and isn't distributed.
   lock-screen controls (Windows media controls get them too where Windows shows them).
 - **Queue:** play next, add to queue, reorder, shuffle and repeat. Shuffle plays every song once
   before repeating any, songs not heard in the last week first, and reshuffles each round on repeat.
+  Songs you add wait right after the playing one, ahead of the rest: Add to queue puts a song
+  at the end of those, Play next at their front (a b c, add d: a d b c, add e: a d e b c, play
+  next f: a f d e b c). They stay first when shuffling and when another list is played, and are
+  marked in the queue.
 - **Cache:** every played song is kept for offline replay, with a size limit and expiry;
   favorites and songs in playlists you use or keep downloaded are protected (details below).
   **Remove from cache** (Remove download on Android) frees a song's space from its menu, or a

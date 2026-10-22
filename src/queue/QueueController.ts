@@ -19,6 +19,8 @@ export interface QueueSnapshot {
   repeat: Q.RepeatMode;
   /** Original order while shuffled, as positions into `tracks`. */
   unshuffledOrder: number[];
+  /** The songs you added (Add to queue, Play next), as positions into `tracks`. */
+  queued?: number[];
 }
 
 /** Previous restarts the current song when you're further in than this. */
@@ -74,12 +76,14 @@ export class QueueController {
       shuffle: this.state.shuffle,
       repeat: this.state.repeat,
       unshuffledOrder: this.state.unshuffledOrder.map((uid) => uids.indexOf(uid)).filter((i) => i >= 0),
+      queued: this.state.items.flatMap((item, i) => (item.queued ? [i] : [])),
     };
   };
 
   /** Restores a saved queue without loading anything; returns the current song, if any. */
   restore = (saved: QueueSnapshot): SourceTrack | undefined => {
-    const items = saved.tracks.map((t) => this.item(t));
+    const queued = new Set(saved.queued ?? []);
+    const items = saved.tracks.map((t, i) => (queued.has(i) ? { ...this.item(t), queued: true } : this.item(t)));
     const index = saved.index >= 0 && saved.index < items.length ? saved.index : items.length > 0 ? 0 : -1;
     this.chosenDirectly = false;
     this.commit(

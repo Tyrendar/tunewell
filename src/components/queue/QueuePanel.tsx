@@ -1,6 +1,6 @@
 import { useState, type DragEvent, type KeyboardEvent } from "react";
 import { formatDurationMs } from "../../lib/format";
-import { current, upcoming, type QueueItem } from "../../queue/queue";
+import { current, queuedNext, upcoming, type QueueItem } from "../../queue/queue";
 import { queue, useQueueState } from "../../queue/useQueue";
 import { usePlayerState } from "../../player/usePlayer";
 import { TrackArtwork } from "../ui/Artwork";
@@ -19,6 +19,8 @@ export function QueuePanel({ onClose }: QueuePanelProps) {
   const playing = usePlayerState().status === "playing";
   const now = current(q);
   const next = upcoming(q);
+  /** Songs added with Add to queue / Play next: they come first, marked. */
+  const added = queuedNext(q).length;
   const [dragUid, setDragUid] = useState<string | null>(null);
   /** Insertion point while dragging: 0..next.length. */
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -82,6 +84,7 @@ export function QueuePanel({ onClose }: QueuePanelProps) {
         <div className="flex items-center justify-between px-2 pb-2 pt-5">
           <h3 className="text-xs font-medium text-muted">
             Next up{next.length > 0 && <span className="ml-1 tabular-nums">({next.length})</span>}
+            {added > 0 && <span className="ml-1">· {added} added by you</span>}
           </h3>
           {next.length > 0 && (
             <button type="button" onClick={queue.clearUpcoming} className="text-xs text-muted hover:text-text">
@@ -100,7 +103,7 @@ export function QueuePanel({ onClose }: QueuePanelProps) {
                 id={`queue-${item.uid}`}
                 tabIndex={0}
                 draggable
-                aria-label={`${item.track.title}, ${i + 1} of ${next.length}`}
+                aria-label={`${item.track.title}, ${i + 1} of ${next.length}${i < added ? ", added by you" : ""}`}
                 onDragStart={(e) => {
                   setDragUid(item.uid);
                   e.dataTransfer.effectAllowed = "move";
@@ -111,7 +114,8 @@ export function QueuePanel({ onClose }: QueuePanelProps) {
                 onDragEnd={finishDrag}
                 onDoubleClick={() => queue.jumpTo(item.uid)}
                 onKeyDown={(e) => onRowKeyDown(e, item, i)}
-                className={`relative rounded-md focus-visible:outline-offset-0 ${dragUid === item.uid ? "opacity-40" : ""}`}
+                className={`relative rounded-md focus-visible:outline-offset-0 ${dragUid === item.uid ? "opacity-40" : ""}
+                  ${i < added ? "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-brass" : ""}`}
               >
                 {dropAt === i && <DropLine position="top" />}
                 <Row item={item} onRemove={() => queue.remove(item.uid)} onPlay={() => queue.jumpTo(item.uid)} />

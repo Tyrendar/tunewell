@@ -8,6 +8,12 @@ import type { SourceTrack } from "../sources";
  *
  * Everything before `index` is history (Previous walks back through it),
  * everything after is "up next". All functions are pure: they return a new state.
+ *
+ * Songs added with Add to queue or Play next are marked `queued`: they wait right after
+ * the current item, ahead of the rest of "up next" (the list being played). Add to queue
+ * puts a song at the end of those, Play next at their front:
+ *
+ *   a b c (a playing)  →  add d: a d b c  →  add e: a d e b c  →  play next f: a f d e b c
  */
 
 export type RepeatMode = "off" | "track" | "queue";
@@ -16,6 +22,8 @@ export interface QueueItem {
   /** Unique per entry, so the same song can be queued twice. */
   uid: string;
   track: SourceTrack;
+  /** Added with Add to queue / Play next: plays before the rest of "up next". */
+  queued?: boolean;
 }
 
 export interface QueueState {
@@ -34,22 +42,35 @@ export const current = (s: QueueState): QueueItem | null => s.items[s.index] ?? 
 export const upcoming = (s: QueueState): QueueItem[] => (s.index < 0 ? s.items : s.items.slice(s.index + 1));
 export const history = (s: QueueState): QueueItem[] => (s.index < 0 ? [] : s.items.slice(0, s.index));
 
+/** The songs you added (Add to queue, Play next) waiting right after the current item. */
+export function queuedNext(s: QueueState): QueueItem[] {
+  const added: QueueItem[] = [];
+  for (let i = s.index + 1; i < s.items.length && s.items[i].queued; i++) added.push(s.items[i]);
+  return added;
+}
+
 /** Play this now: it goes right after the current item and becomes current; upcoming items stay. */
 export function playNow(s: QueueState, item: QueueItem): QueueState {
   const at = s.index + 1;
   return { ...insertAt(s, item, at), index: at };
 }
 
-/** Put this right after the current item. Starts it if nothing is current. */
+/** Put this right after the current item, ahead of the songs added before. Starts it if nothing is current. */
 export function playNext(s: QueueState, item: QueueItem): QueueState {
   if (s.index < 0) return playNow(s, item);
-  return insertAt(s, item, s.index + 1);
+  return insertAt(s, { ...item, queued: true }, s.index + 1);
 }
 
-/** Append to the end of the queue. Starts it if nothing is current. */
+/**
+ * Add after the current item and the songs added before it, ahead of the rest of "up
+ * next". Starts it if nothing is current.
+ */
 export function addToQueue(s: QueueState, item: QueueItem): QueueState {
-  const next = insertAt(s, item, s.items.length);
-  return s.index < 0 ? { ...next, index: next.items.length - 1 } : next;
+  if (s.index < 0) {
+    const next = insertAt(s, item, s.items.length);
+    return { ...next, index: next.items.length - 1 };
+  }
+  return insertAt(s, { ...item, queued: true }, s.index + 1 + queuedNext(s).length);
 }
 
 /** When a song was last heard, if recently (shuffle plays those last). */
@@ -60,6 +81,8 @@ export type LastHeard = (track: SourceTrack) => number | undefined;
  * at `start`. The current item moves to history, so Previous still works.
  * With shuffle on, the starting item plays first and the rest are shuffled; with no
  * `start`, the whole list is shuffled (a song not heard recently comes first).
+ * Songs you added (Add to queue, Play next) and haven't heard yet stay: they play right
+ * after the list's first song.
  */
 export function playList(
   s: QueueState,
@@ -76,16 +99,17 @@ export function playList(
     : start === null
       ? shuffleFresh(list, random, lastHeard)
       : [list[first], ...shuffleFresh([...list.slice(0, first), ...list.slice(first + 1)], random, lastHeard, [list[first]])];
+  const added = queuedNext(s);
   return {
     ...s,
-    items: [...head, ...ordered],
+    items: [...head, ordered[0], ...added, ...ordered.slice(1)],
     index: head.length,
     // Turning shuffle off later restores the list's own order.
     unshuffledOrder: s.shuffle ? [...head, ...list].map((i) => i.uid) : [],
   };
 }
 
-/** Append several items in order. Starts the first if nothing is current. */
+/** Add several items in order (as Add to queue does). Starts the first if nothing is current. */
 export function addAllToQueue(s: QueueState, list: QueueItem[]): QueueState {
   return list.reduce(addToQueue, s);
 }
@@ -131,11 +155,12 @@ export function clearUpcoming(s: QueueState): QueueState {
   return { ...s, items: kept, unshuffledOrder: s.unshuffledOrder.filter((id) => keptIds.has(id)) };
 }
 
-/** Shuffle "up next" (on), or restore its original order (off). */
+/** Shuffle "up next" (on), or restore its original order (off). The songs you added stay first, in your order. */
 export function setShuffle(s: QueueState, on: boolean, random: () => number = Math.random, lastHeard?: LastHeard): QueueState {
   if (on === s.shuffle) return s;
-  const head = s.index < 0 ? [] : s.items.slice(0, s.index + 1);
-  const next = upcoming(s);
+  const yours = queuedNext(s);
+  const head = [...(s.index < 0 ? [] : s.items.slice(0, s.index + 1)), ...yours];
+  const next = upcoming(s).slice(yours.length);
   if (on) {
     const playing = current(s);
     const items = [...head, ...shuffleFresh(next, random, lastHeard, playing ? [playing] : [])];
