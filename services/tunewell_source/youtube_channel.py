@@ -44,13 +44,8 @@ def channel_url_from_link(text: Any) -> str | None:
 
 def read_with_ytdlp(url: str, limit: int) -> dict[str, Any]:
     """A YouTube page's list (search results or a channel tab), entries only, newest first."""
-    import yt_dlp
-
-    from .ytdlp_log import YtDlpLogger
-
     options = {
         "quiet": True,
-        "logger": YtDlpLogger(),
         "skip_download": True,
         "extract_flat": True,
         "playlistend": limit,
@@ -58,6 +53,11 @@ def read_with_ytdlp(url: str, limit: int) -> dict[str, Any]:
         "extractor_args": {"youtubetab": {"approximate_date": [""]}},
     }
     try:
+        import yt_dlp
+
+        from .ytdlp_log import YtDlpLogger
+
+        options["logger"] = YtDlpLogger()
         return yt_dlp.YoutubeDL(options).extract_info(url, download=False) or {}
     except Exception as e:
         raise _error(e) from e

@@ -53,8 +53,10 @@ for testing, not for publishing.
 When YouTube changes, an older yt-dlp stops working. The app updates yt-dlp (and the
 yt-dlp-ejs version it pins) itself, without a new APK (`services/tunewell_source/updates.py`):
 a minute after start, at most once a day, it checks PyPI; a newer release is downloaded,
-checked against PyPI's SHA-256, and used from the next song. A release that doesn't load is
-set aside and the previous one stays. Settings > Troubleshooting shows the version in use,
+checked against PyPI's SHA-256, and used from the app's next start. Never while it runs:
+other threads may be loading or using yt-dlp at that moment, and swapping it under them left a
+mix of both versions that broke searching and playing until a restart. A release that doesn't
+load at startup is set aside and the built-in one is used. Settings > Troubleshooting shows the version in use,
 checks on demand, and can go back to the built-in version. Rebuilding the APK still updates
 the built-in copy (`services/requirements-android.txt`).
 

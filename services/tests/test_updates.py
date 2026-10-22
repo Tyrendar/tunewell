@@ -57,7 +57,7 @@ class FakePyPI:
 
 
 GOOD_YTDLP = wheel({"yt_dlp/__init__.py": "", "yt_dlp/version.py": "__version__ = '2099.1.1'\n"})
-BROKEN_YTDLP = wheel({"yt_dlp/__init__.py": "raise ImportError('broken release')\n", "yt_dlp/version.py": ""})
+BROKEN_YTDLP_WITH_VERSION = wheel({"yt_dlp/__init__.py": "raise ImportError('broken release')\n", "yt_dlp/version.py": "__version__ = '2099.1.1'\n"})
 EJS = wheel({"yt_dlp_ejs/__init__.py": ""})
 
 
@@ -95,30 +95,46 @@ class UpdaterTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"TUNEWELL_UPDATES_DIR": ""}):
             self.assertFalse(updates.handle("status")["supported"])
 
-    def test_a_newer_release_is_used_from_the_next_song_and_revert_goes_back(self):
-        status = self.check(FakePyPI("2099.1.1", GOOD_YTDLP, EJS))
-        self.assertEqual(status["lastResult"], {"outcome": "updated", "version": "2099.1.1"})
-        self.assertEqual(status["active"], "2099.1.1")
-        self.assertTrue(status["updated"])
-        self.assertEqual(loaded_version(), "2099.1.1")
-        self.assertTrue(os.path.isdir(os.path.join(self.base, "yt-dlp-2099.1.1", "yt_dlp_ejs")))
-
-        # The next start uses it too.
+    def next_start(self):
+        """What happens when the app starts again: a fresh Python, then activate()."""
         updates._active = updates._active_folder = None
         sys.path[:] = self.saved_path
         updates._forget_loaded_ytdlp()
         updates.activate()
+
+    def test_a_newer_release_is_used_from_the_next_start_and_revert_goes_back(self):
+        status = self.check(FakePyPI("2099.1.1", GOOD_YTDLP, EJS))
+        self.assertEqual(status["lastResult"], {"outcome": "updated", "version": "2099.1.1", "fromNextStart": True})
+        self.assertEqual((updates._version_key(status["active"]), status["pending"], status["updated"]), (updates._version_key(self.built_in), "2099.1.1", False))
+        self.assertEqual(loaded_version(), self.built_in, "the running app keeps its yt-dlp")
+        self.assertTrue(os.path.isdir(os.path.join(self.base, "yt-dlp-2099.1.1", "yt_dlp_ejs")))
+        self.assertEqual(self.check(FakePyPI("2099.1.1", GOOD_YTDLP, EJS))["lastResult"]["outcome"], "current", "not downloaded twice")
+
+        self.next_start()
         self.assertEqual(loaded_version(), "2099.1.1")
+        status = updates.status()
+        self.assertEqual((status["active"], status["pending"], status["updated"]), ("2099.1.1", None, True))
 
         status = updates.handle("revert")
-        self.assertFalse(status["updated"])
-        self.assertEqual(loaded_version(), self.built_in)
+        self.assertEqual((status["active"], updates._version_key(status["pending"])), ("2099.1.1", updates._version_key(self.built_in)))
+        self.assertEqual(loaded_version(), "2099.1.1", "the running app keeps its yt-dlp")
         self.assertFalse(os.path.exists(os.path.join(self.base, "current.json")))
+        self.next_start()
+        self.assertEqual(loaded_version(), self.built_in)
+
+    def test_a_check_never_swaps_the_yt_dlp_other_threads_are_using(self):
+        import yt_dlp
+
+        in_use = sys.modules["yt_dlp"]
+        self.check(FakePyPI("2099.1.1", GOOD_YTDLP, EJS))
+        self.assertIs(sys.modules["yt_dlp"], in_use)
+        self.assertIs(yt_dlp, in_use)
 
     def test_nothing_happens_when_already_current(self):
         status = self.check(FakePyPI(self.built_in, GOOD_YTDLP, EJS))
         self.assertEqual(status["lastResult"]["outcome"], "current")
         self.assertFalse(status["updated"])
+        self.assertIsNone(status["pending"])
 
     def test_a_download_that_doesnt_match_pypi_is_refused(self):
         status = self.check(FakePyPI("2099.1.1", GOOD_YTDLP, EJS, bad_digest=True))
@@ -126,11 +142,18 @@ class UpdaterTests(unittest.TestCase):
         self.assertIn("checksum", status["lastResult"]["message"])
         self.assertEqual(loaded_version(), self.built_in)
 
-    def test_a_release_that_doesnt_load_is_set_aside(self):
-        status = self.check(FakePyPI("2099.1.1", BROKEN_YTDLP, EJS))
+    def test_a_download_of_another_version_is_refused(self):
+        status = self.check(FakePyPI("2099.2.2", GOOD_YTDLP, EJS))  # says 2099.1.1 inside
         self.assertEqual(status["lastResult"]["outcome"], "failed")
-        self.assertFalse(status["updated"])
+        self.assertIsNone(status["pending"])
+        self.assertFalse(os.path.exists(os.path.join(self.base, "current.json")))
+
+    def test_a_release_that_doesnt_load_is_set_aside_at_the_next_start(self):
+        status = self.check(FakePyPI("2099.1.1", BROKEN_YTDLP_WITH_VERSION, EJS))
+        self.assertEqual(status["lastResult"]["outcome"], "updated")
+        self.next_start()
         self.assertEqual(loaded_version(), self.built_in)
+        self.assertFalse(updates.status()["updated"])
         self.assertFalse(os.path.exists(os.path.join(self.base, "current.json")))
 
     def test_automatic_checks_run_at_most_daily(self):

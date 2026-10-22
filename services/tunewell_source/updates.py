@@ -7,11 +7,12 @@ use it from the next start:
 - check() looks up the latest yt-dlp on PyPI and, if newer, downloads it and the
   yt-dlp-ejs version it pins, verifies both against PyPI's SHA-256 digests, and unpacks
   them into  <updates dir>/<version>/ , recorded in  current.json  only once complete.
-- The new version is used right away: the app imports yt-dlp where it uses it, so after
-  the folder is put ahead of the built-in copy, the next song uses it (downloads already
-  running finish with the old one). activate() does the same at startup. A version that
-  doesn't import is set aside and the previous one stays in use.
-- revert() goes back to the built-in copy.
+- The new version is used from the app's next start (activate(), before anything loads
+  yt-dlp). Never while the app runs: other threads may be loading or using yt-dlp at any
+  moment (the app imports it where it uses it), and swapping the loaded modules under them
+  leaves a mix of both versions that fails until the app restarts. A version that doesn't
+  import at startup is set aside and the built-in one is used.
+- revert() goes back to the built-in copy, also from the next start.
 
 Enabled by TUNEWELL_UPDATES_DIR (set by the Android app). Desktop installs update yt-dlp
 with pip instead, so there these report "not supported".
@@ -82,14 +83,15 @@ def activate() -> None:
 
 
 def _forget_loaded_ytdlp() -> None:
-    """The app imports yt-dlp where it uses it, so the next use imports it afresh (from the
-    first folder on sys.path). Downloads already running keep the copy they have."""
+    """The next import loads yt-dlp afresh (from the first folder on sys.path). Only safe
+    while nothing else is using yt-dlp: at startup, or when a version fails to load."""
     for name in [m for m in sys.modules if m in ("yt_dlp", "yt_dlp_ejs") or m.startswith(("yt_dlp.", "yt_dlp_ejs."))]:
         del sys.modules[name]
 
 
 def _use(base: str, folder_name: str) -> bool:
-    """Switches to a downloaded yt-dlp; on any problem stays with the current one."""
+    """Switches to a downloaded yt-dlp; on any problem stays with the current one. Startup
+    only (activate): see the module's notes."""
     global _active, _active_folder
     folder = os.path.join(base, folder_name)
     if not os.path.isdir(folder):
@@ -119,11 +121,16 @@ def _use(base: str, folder_name: str) -> bool:
 
 def status() -> dict[str, Any]:
     base = _dir()
+    manifest = _read_manifest(base) if base else None
+    active = _active or _built_in or _installed_version()
+    # What the next start will use, if that's not what runs now.
+    next_start = manifest["version"] if manifest else (_built_in or _installed_version())
     return {
         "supported": base is not None,
         "builtIn": _built_in or _installed_version(),
-        "active": _active or _built_in or _installed_version(),
+        "active": active,
         "updated": _active is not None and _active != (_built_in or _installed_version()),
+        "pending": next_start if next_start and _version_key(next_start) != _version_key(active or "") else None,
         "checking": _state["checking"],
         "lastResult": _state["lastResult"],
     }
@@ -146,19 +153,14 @@ def check(force: bool = True) -> dict[str, Any]:
 
 
 def revert() -> dict[str, Any]:
-    """Back to the built-in yt-dlp, from the next song."""
-    global _active, _active_folder
+    """Back to the built-in yt-dlp, from the next start (the running one is left alone)."""
     base = _dir()
     if base:
-        if _active_folder and os.path.join(base, _active_folder) in sys.path:
-            sys.path.remove(os.path.join(base, _active_folder))
-            _forget_loaded_ytdlp()
         for name in os.listdir(base) if os.path.isdir(base) else []:
             if name.startswith("current.json"):
                 os.remove(os.path.join(base, name))
-        # The folder just used goes at the next start (a running download may still read it).
+        # The folder in use goes at the next start.
         _remove_downloads(base, keep={_active_folder})
-        _active = _active_folder = None
         _state["lastResult"] = {"outcome": "reverted"}
     return status()
 
@@ -214,7 +216,13 @@ def _check_and_download(base: str) -> dict[str, Any]:
 
     latest = requests.get(f"{PYPI}/yt-dlp/json", timeout=TIMEOUT).json()
     version = latest["info"]["version"]
-    current = _active or _built_in or _installed_version() or "0"
+    manifest = _read_manifest(base)
+    # The newest there is: in use, or already downloaded for the next start.
+    current = max(
+        (v for v in (_active, _built_in, _installed_version(), manifest and manifest.get("version")) if v),
+        key=_version_key,
+        default="0",
+    )
     if _version_key(version) <= _version_key(current):
         return {"outcome": "current", "version": current}
 
@@ -230,6 +238,12 @@ def _check_and_download(base: str) -> dict[str, Any]:
     if ejs_pin:
         _install_wheel(requests, "yt-dlp-ejs", ejs_pin, staging)
 
+    # Checked without loading it (this process keeps its yt-dlp): it must be the release asked for.
+    downloaded = _downloaded_version(staging)
+    if downloaded is None or _version_key(downloaded) != _version_key(version):
+        shutil.rmtree(staging, ignore_errors=True)
+        return {"outcome": "failed", "message": f"the download isn't yt-dlp {version}; keeping {current}"}
+
     final = os.path.join(base, folder)
     shutil.rmtree(final, ignore_errors=True)
     os.replace(staging, final)
@@ -237,13 +251,19 @@ def _check_and_download(base: str) -> dict[str, Any]:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"version": version, "folder": folder, "ejs": ejs_pin, "downloadedAt": int(time.time())}, f)
     os.replace(tmp, _manifest_path(base))
-    previous = _active_folder
-    if not _use(base, folder):
-        shutil.rmtree(final, ignore_errors=True)
-        return {"outcome": "failed", "message": f"yt-dlp {version} doesn't work here; keeping {current}"}
-    # Older downloads go; the one used until now stays until the next start (running downloads).
-    _remove_downloads(base, keep={folder, previous})
-    return {"outcome": "updated", "version": version}
+    # Older downloads go; the one in use stays until the next start.
+    _remove_downloads(base, keep={folder, _active_folder})
+    return {"outcome": "updated", "version": version, "fromNextStart": True}
+
+
+def _downloaded_version(folder: str) -> str | None:
+    """The version a downloaded yt-dlp says it is (read from its file, not imported)."""
+    try:
+        with open(os.path.join(folder, "yt_dlp", "version.py"), encoding="utf-8") as f:
+            match = re.search(r"""^__version__\s*=\s*['"]([^'"]+)['"]""", f.read(), re.MULTILINE)
+    except OSError:
+        return None
+    return match.group(1) if match and os.path.isfile(os.path.join(folder, "yt_dlp", "__init__.py")) else None
 
 
 def _install_wheel(requests: Any, package: str, version: str, dest: str) -> None:

@@ -103,8 +103,8 @@ class YouTubeMusicSource:
             songs_raw = songs_job.result()
             try:
                 videos_raw = videos_job.result()
-            except SourceError as e:  # videos are extra: songs alone still answer the search
-                print(f"youtube: video search failed: {e}", file=sys.stderr)
+            except Exception as e:  # videos are extra: songs alone still answer the search
+                print(f"youtube: video search failed: {e!r}", file=sys.stderr)
                 videos_raw = []
         songs = [t for t in (normalize_song_item(i) for i in songs_raw or []) if t is not None][:limit]
         videos = [t for t in (normalize_video_item(i) for i in videos_raw or []) if t is not None]
@@ -394,18 +394,22 @@ def _call(fn):
         raise NetworkError("could not reach YouTube Music") from e
     except YTMusicError as e:
         raise SourceError(f"YouTube Music rejected the request: {_first_line(e)}") from e
-    except (json.JSONDecodeError, KeyError, IndexError, TypeError, ValueError) as e:
+    except (json.JSONDecodeError, KeyError, IndexError, TypeError, ValueError, AttributeError) as e:
         # The response wasn't what ytmusicapi expected: a proxy/captive-portal page,
         # or YouTube changed its format (update ytmusicapi).
         raise SourceError("unexpected response from YouTube Music") from e
 
 
 def _optional(job, fallback, what: str):
-    """The result of an optional extra request, or the fallback if it failed."""
+    """The result of an optional extra request, or the fallback if it failed (in any way:
+    an extra must never fail the request it's part of)."""
     try:
         return job.result()
     except SourceError as e:
         print(f"youtube: {what} unavailable: {e}", file=sys.stderr)
+        return fallback
+    except Exception as e:
+        print(f"youtube: {what} failed unexpectedly: {e!r}", file=sys.stderr)
         return fallback
 
 

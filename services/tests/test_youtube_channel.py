@@ -106,6 +106,12 @@ class SearchAllTests(unittest.TestCase):
         self.assertEqual(failing.search_all("lex")["channels"], [], "a failed channel search leaves the rest")
         self.assertEqual(YouTubeMusicSource(FakeMusicClient()).search_all("lex")["channels"], [])
 
+    def test_an_unexpected_failure_of_the_channel_search_leaves_the_rest(self):
+        # e.g. a half-loaded yt-dlp: "module 'yt_dlp' has no attribute 'YoutubeDL'"
+        broken = YouTubeMusicSource(FakeMusicClient(), channels=YouTubeChannels(FakeReader(error=AttributeError("YoutubeDL"))))
+        found = broken.search_all("lex")  # answers instead of failing
+        self.assertEqual(found["channels"], [])
+
     def test_a_pasted_channel_link_finds_only_that_channel(self):
         source = YouTubeMusicSource(FakeMusicClient(), channels=YouTubeChannels(FakeReader({"https://www.youtube.com/channel/": CHANNEL_TAB})))
         found = source.search_all(f"https://www.youtube.com/channel/{KURZ}")

@@ -47,6 +47,8 @@ export interface DownloaderStatus {
   builtIn?: string | null;
   active?: string | null;
   updated?: boolean;
+  /** The version the app's next start will use, when that's not the one in use. */
+  pending?: string | null;
   checking?: boolean;
   lastResult?: { outcome: "current" | "updated" | "failed" | "reverted"; version?: string; message?: string } | null;
 }
@@ -81,6 +83,8 @@ function DownloaderUpdates() {
   const outcome =
     checking ? "Checking for a newer version…"
     : result?.outcome === "current" ? "It's up to date."
+    : status.pending && status.pending !== status.builtIn ? `Version ${status.pending} is ready: it's used from the next start of the app (close it fully, then open it again).`
+    : status.pending ? "Back to the built-in version from the next start of the app."
     : result?.outcome === "updated" ? `Updated to ${result.version}.`
     : result?.outcome === "failed" ? `Couldn't update: ${result.message ?? "unknown error"}`
     : result?.outcome === "reverted" ? "Back to the built-in version."
@@ -92,7 +96,7 @@ function DownloaderUpdates() {
       detail={`yt-dlp ${status.active ?? "?"}${status.updated ? ` (updated; built in: ${status.builtIn})` : " (built in)"}. ${outcome}`}
     >
       <div className="flex shrink-0 flex-wrap justify-end gap-2">
-        {status.updated && (
+        {status.updated && !status.pending && (
           <button
             type="button"
             disabled={checking}
