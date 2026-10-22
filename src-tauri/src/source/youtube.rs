@@ -3,7 +3,7 @@
 
 use super::{
     Album, ArtistPage, ChannelPage, ArtistSummary, ArtworkUrls, AudioStream, DiscoverFeed, ErrorCode, MusicSource, PlaylistPreview, PlaylistRead,
-    PlaylistReadStart, SearchAll, SearchResult, Service, Sidecar, SidecarConfig, SidecarError, SkipSegment, SourceError, SourceTrack, VideoStream,
+    PlaylistReadStart, SearchAll, SearchResult, Service, Sidecar, SidecarConfig, SidecarError, SkipSegment, Lyrics, SourceError, SourceTrack, VideoStream,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -217,6 +217,11 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
         self.call("sponsor_segments", json!({ "source_id": source_id.trim() }))
     }
 
+    fn lyrics(&self, source_id: &str, language: Option<&str>) -> Result<Lyrics, SourceError> {
+        // Subtitles need yt-dlp to read the video's page: give it the longer timeout.
+        call(&self.service, "lyrics", json!({ "source_id": source_id.trim(), "language": language }), STREAM_TIMEOUT)
+    }
+
     fn open_video(&self, source_id: &str, work_dir: &Path) -> Result<VideoStream, SourceError> {
         // On the audio service: its local server passes the video through.
         call(&self.audio_service, "open_video", json!({ "source_id": source_id, "dest_dir": work_dir }), STREAM_TIMEOUT)
@@ -403,6 +408,19 @@ mod tests {
     const SEARCH_ALL_CONTRACT: &str = include_str!("../../../contracts/search_all.json");
     const PREVIEW_CONTRACT: &str = include_str!("../../../contracts/playlist_preview.json");
     const CHANNEL_CONTRACT: &str = include_str!("../../../contracts/channel_page.json");
+    const LYRICS_CONTRACT: &str = include_str!("../../../contracts/lyrics.json");
+
+    #[test]
+    fn reads_the_python_lyrics_contract() {
+        let lyrics: Lyrics = serde_json::from_str(LYRICS_CONTRACT).expect("Rust must read the lyrics Python writes");
+        assert_eq!((lyrics.kind.as_str(), lyrics.synced, lyrics.lines.len(), lyrics.languages.len()), ("subtitles", true, 3, 3));
+        assert_eq!((lyrics.lines[0].start_ms, lyrics.lines[0].text.as_str()), (Some(1120), "Hey wake up!"));
+        let rust = serde_json::to_value(&lyrics).unwrap();
+        let python: Value = serde_json::from_str(LYRICS_CONTRACT).unwrap();
+        for key in python.as_object().unwrap().keys() {
+            assert!(rust.get(key).is_some(), "Rust drops {key}");
+        }
+    }
 
     #[test]
     fn reads_the_python_channel_contract() {

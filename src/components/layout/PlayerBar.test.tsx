@@ -61,6 +61,17 @@ describe("PlayerBar", () => {
     expect(log).toEqual(["togglePlay()", "next", "previous", "skipBy(-10)", "skipBy(10)", "toggleShuffle", "toggleMute()"]);
   });
 
+  it("Lyrics opens a panel with the playing song's lyrics, and closes it again", () => {
+    playerState = { ...idle, track: song("a", "Karma Police"), status: "playing", positionSec: 61, durationSec: 262, playId: 1 };
+    render(<PlayerBar queueOpen={false} onToggleQueue={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show lyrics" }));
+    expect(screen.getByRole("region", { name: "Lyrics" })).toBeTruthy();
+    expect(screen.getByText("Looking for lyrics…")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Hide lyrics" })).toHaveLength(2); // the bar's toggle and the panel's close
+    fireEvent.click(screen.getByRole("button", { name: "Hide lyrics", pressed: true }));
+    expect(screen.queryByRole("region", { name: "Lyrics" })).toBeNull();
+  });
+
   it("Next is disabled on the last song unless the queue repeats", () => {
     playerState = { ...idle, track: song("b", "No Surprises"), status: "playing", durationSec: 200, playId: 1 };
     queueState = withQueue(["a", "b"], 1);

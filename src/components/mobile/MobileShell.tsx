@@ -16,6 +16,7 @@ import {
   ChevronDownIcon,
   EqualizerIcon,
   Forward10Icon,
+  LyricsIcon,
   MoreIcon,
   NextIcon,
   PauseIcon,
@@ -29,6 +30,8 @@ import {
 } from "../ui/icons";
 import { videoMode, useVideoMode } from "../../player/video";
 import { VideoView } from "../player/VideoView";
+import { lyricsMode, useLyricsMode } from "../../player/lyrics";
+import { LyricsView } from "../player/LyricsView";
 import { Slider } from "../ui/Slider";
 
 const byId = (id: ViewId) => [...PRIMARY_NAV, ...LIBRARY_NAV, ...FOOTER_NAV].find((n) => n.id === id)!;
@@ -240,6 +243,7 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
   const shown = preview ?? s.positionSec;
   const repeatLabel = { off: "Repeat: off", queue: "Repeat: queue", track: "Repeat: this song" }[q.repeat];
   const videoOn = useVideoMode();
+  const lyricsOn = useLyricsMode();
 
   return (
     <div role="dialog" aria-label="Now playing" className="fixed inset-0 z-40 flex flex-col bg-ink px-6 pb-8 pt-3">
@@ -253,24 +257,38 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
         </button>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 py-6">
-        {s.track && videoOn ? (
-          <VideoView track={s.track} className="aspect-video w-full rounded-xl shadow-2xl shadow-black/50" />
-        ) : s.track ? (
+      <div className={`flex min-h-0 flex-1 flex-col items-center gap-4 py-6 ${lyricsOn && s.track ? "" : "justify-center"}`}>
+        {s.track && videoOn && (
+          <VideoView track={s.track} className="aspect-video w-full shrink-0 rounded-xl shadow-2xl shadow-black/50" />
+        )}
+        {s.track && lyricsOn ? (
+          <LyricsView track={s.track} size="large" className="w-full flex-1" />
+        ) : s.track && videoOn ? null : s.track ? (
           <TrackArtwork track={s.track} size="large" className="aspect-square max-h-full w-full max-w-sm rounded-xl shadow-2xl shadow-black/50" />
         ) : (
           <div className="aspect-square w-full max-w-sm rounded-xl border border-dashed border-line" />
         )}
         {s.track && (
-          <button
-            type="button"
-            aria-pressed={videoOn}
-            onClick={videoMode.toggle}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium
-              ${videoOn ? "bg-brass text-brass-ink" : "bg-raised text-text"}`}
-          >
-            <VideoIcon size={18} /> {videoOn ? "Audio only" : "Show video"}
-          </button>
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              aria-pressed={videoOn}
+              onClick={videoMode.toggle}
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium
+                ${videoOn ? "bg-brass text-brass-ink" : "bg-raised text-text"}`}
+            >
+              <VideoIcon size={18} /> {videoOn ? "Audio only" : "Show video"}
+            </button>
+            <button
+              type="button"
+              aria-pressed={lyricsOn}
+              onClick={lyricsMode.toggle}
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium
+                ${lyricsOn ? "bg-brass text-brass-ink" : "bg-raised text-text"}`}
+            >
+              <LyricsIcon size={18} /> Lyrics
+            </button>
+          </div>
         )}
       </div>
 

@@ -38,6 +38,12 @@ YouTube interfaces and isn't distributed.
   music videos are skipped, as marked by SponsorBlock's community (only a 4-character hash prefix
   of the video id is sent). After a skip, **Play it** is offered for 2 seconds: it goes back to
   where the skip started and plays that part. Can be turned off in Settings > Playback.
+- **Lyrics** (player bar on Windows, full-screen player on Android): a song's lyrics from YouTube
+  Music (Musixmatch and others), timed line by line when available: the current line stands
+  out and stays in view, and tapping a line plays from there. For anything without lyrics
+  (podcasts, talks, video essays, many music videos) the video's subtitles are shown instead:
+  ones people wrote first, else YouTube's automatic captions in the original language, with a
+  picker for the other subtitle languages. Works next to Show video (pictures and subtitles).
 - **10 seconds back / forward** buttons in the player, and in Android's notification and
   lock-screen controls (Windows media controls get them too where Windows shows them).
 - **Queue:** play next, add to queue, reorder, shuffle and repeat. Shuffle plays every song once

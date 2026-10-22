@@ -155,3 +155,6 @@ export const Forward10Icon = (p: IconProps) => (
 export const EqualizerIcon = (p: IconProps) => (
   <Svg {...p}><path d="M6 4v16M12 4v16M18 4v16" /><path d="M4 14h4M10 8h4M16 16h4" /></Svg>
 );
+export const LyricsIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M4 6h11M4 10h11M4 14h7" /><path d="M17 18V8.5l4-1.5" /><circle cx="15" cy="18" r="2" /></Svg>
+);

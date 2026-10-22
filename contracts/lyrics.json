@@ -1,0 +1,40 @@
+{
+  "kind": "subtitles",
+  "synced": true,
+  "lines": [
+    {
+      "startMs": 1120,
+      "endMs": 5040,
+      "text": "Hey wake up!"
+    },
+    {
+      "startMs": 5040,
+      "endMs": 9760,
+      "text": "That's not an empty hook, but a real thing"
+    },
+    {
+      "startMs": 9900,
+      "endMs": 9900,
+      "text": "Last"
+    }
+  ],
+  "source": "English",
+  "language": "en",
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "auto": false
+    },
+    {
+      "code": "de",
+      "name": "German",
+      "auto": false
+    },
+    {
+      "code": "en-orig",
+      "name": "English (Original) (automatic)",
+      "auto": true
+    }
+  ]
+}

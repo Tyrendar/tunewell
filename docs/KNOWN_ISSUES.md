@@ -69,6 +69,8 @@ development sandbox and needs checking on Windows.
   YouTube Music's search (community and featured playlists); a YouTube-only playlist that doesn't
   show up can still be found by pasting its link. Opening a playlist shows up to 200 songs (Save
   imports all of them). Pasting a video link finds exactly that video. Video titles are tidied.
+- Lyrics and subtitles need the internet: they're kept for the session, not saved with
+  downloaded songs. YouTube's machine translations of automatic captions aren't offered.
 - Library tabs show up to 200 songs; History loads 100 at a time ("Show older").
 - No way to clear History or remove single entries yet.
 - Favorites aren't protected from cache expiry (playlists in use are).

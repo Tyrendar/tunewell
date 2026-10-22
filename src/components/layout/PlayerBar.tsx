@@ -21,12 +21,15 @@ import {
   RetryIcon,
   CloseIcon,
   ExpandIcon,
+  LyricsIcon,
   ShuffleIcon,
   VideoIcon,
   VolumeIcon,
 } from "../ui/icons";
 import { videoMode, useVideoMode } from "../../player/video";
 import { VideoView } from "../player/VideoView";
+import { lyricsMode, useLyricsMode } from "../../player/lyrics";
+import { LyricsView } from "../player/LyricsView";
 import { Slider } from "../ui/Slider";
 import { platform } from "../../platform";
 
@@ -54,6 +57,7 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
   const shownPosition = preview ?? s.positionSec;
   const hue = s.track ? hueFromString(s.track.sourceId) : 0;
   const videoOn = useVideoMode();
+  const lyricsOn = useLyricsMode();
 
   return (
     <footer
@@ -195,6 +199,15 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
       {/* Volume + queue */}
       <div className="flex items-center justify-end gap-2">
         <IconButton
+          label={lyricsOn ? "Hide lyrics" : "Show lyrics"}
+          tooltip="Lyrics"
+          pressed={lyricsOn}
+          disabled={!s.track}
+          onClick={lyricsMode.toggle}
+        >
+          <LyricsIcon size={18} />
+        </IconButton>
+        <IconButton
           label={videoOn ? "Back to audio only" : "Show video"}
           tooltip="Video"
           pressed={videoOn}
@@ -224,42 +237,59 @@ export function PlayerBar({ queueOpen, onToggleQueue }: PlayerBarProps) {
           onChange={(v) => void playerActions.setVolume(v / 100)}
         />
       </div>
-      {videoOn && s.track && <VideoPanel track={s.track} />}
+      {(videoOn || lyricsOn) && s.track && <MediaPanel track={s.track} video={videoOn} lyrics={lyricsOn} />}
     </footer>
   );
 }
 
-/** The video, floating above the player bar's right end; two sizes. */
-function VideoPanel({ track }: { track: NonNullable<ReturnType<typeof usePlayerState>["track"]> }) {
+/** The video and/or the lyrics, floating above the player bar's right end; two sizes. */
+function MediaPanel({ track, video, lyrics }: { track: NonNullable<ReturnType<typeof usePlayerState>["track"]>; video: boolean; lyrics: boolean }) {
   const [large, setLarge] = useState(false);
   return (
     <div
       role="region"
-      aria-label="Video"
-      className={`fixed bottom-24 right-4 z-30 overflow-hidden rounded-xl border border-line bg-black shadow-2xl shadow-black/50
+      aria-label={video ? "Video" : "Lyrics"}
+      className={`fixed bottom-24 right-4 z-30 flex max-h-[calc(100vh-8rem)] flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-2xl shadow-black/50
         ${large ? "w-[min(56rem,calc(100vw-2rem))]" : "w-[min(26rem,calc(100vw-2rem))]"}`}
     >
-      <VideoView track={track} className="aspect-video w-full" />
-      <div className="absolute right-2 top-2 flex gap-1">
-        <button
-          type="button"
-          aria-label={large ? "Smaller video" : "Larger video"}
-          title={large ? "Smaller" : "Larger"}
-          onClick={() => setLarge((v) => !v)}
-          className="rounded-full bg-black/60 p-1.5 text-white/80 hover:text-white"
-        >
-          <ExpandIcon size={16} />
-        </button>
-        <button
-          type="button"
-          aria-label="Back to audio only"
-          title="Audio only"
-          onClick={() => videoMode.set(false)}
-          className="rounded-full bg-black/60 p-1.5 text-white/80 hover:text-white"
-        >
-          <CloseIcon size={16} />
-        </button>
-      </div>
+      {video && (
+        <div className="relative shrink-0">
+          <VideoView track={track} className="aspect-video w-full" />
+          <PanelButtons video large={large} onLarge={() => setLarge((v) => !v)} />
+        </div>
+      )}
+      {lyrics && (
+        <div className={`relative flex min-h-0 flex-col px-4 pt-3 ${video ? "h-56" : large ? "h-[min(36rem,calc(100vh-8rem))]" : "h-[min(26rem,calc(100vh-8rem))]"}`}>
+          <LyricsView track={track} className="h-full pr-14" />
+          {!video && <PanelButtons video={false} large={large} onLarge={() => setLarge((v) => !v)} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PanelButtons({ video, large, onLarge }: { video: boolean; large: boolean; onLarge: () => void }) {
+  const what = video ? "video" : "lyrics";
+  return (
+    <div className="absolute right-2 top-2 flex gap-1">
+      <button
+        type="button"
+        aria-label={large ? `Smaller ${what}` : `Larger ${what}`}
+        title={large ? "Smaller" : "Larger"}
+        onClick={onLarge}
+        className="rounded-full bg-black/60 p-1.5 text-white/80 hover:text-white"
+      >
+        <ExpandIcon size={16} />
+      </button>
+      <button
+        type="button"
+        aria-label={video ? "Back to audio only" : "Hide lyrics"}
+        title={video ? "Audio only" : "Hide lyrics"}
+        onClick={() => (video ? videoMode.set(false) : lyricsMode.set(false))}
+        className="rounded-full bg-black/60 p-1.5 text-white/80 hover:text-white"
+      >
+        <CloseIcon size={16} />
+      </button>
     </div>
   );
 }

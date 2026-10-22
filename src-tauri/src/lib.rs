@@ -160,6 +160,7 @@ pub fn run() {
             commands::player_prepare,
             commands::player_video,
             commands::player_skip_segments,
+            commands::player_lyrics,
             commands::player_invalidate,
             commands::player_prefetch,
             commands::cache_get_info,

@@ -246,6 +246,42 @@ pub struct SkipSegment {
     pub video_duration: Option<f64>,
 }
 
+/// Words to read along: a song's lyrics, or a video's subtitles / automatic captions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lyrics {
+    /// "lyrics", "subtitles" (written by people) or "captions" (YouTube's automatic ones).
+    pub kind: String,
+    /// Each line has its time.
+    pub synced: bool,
+    pub lines: Vec<LyricLine>,
+    /// Where they come from ("Musixmatch") or the subtitles' name ("English").
+    pub source: Option<String>,
+    /// The subtitles' language code; none for lyrics.
+    pub language: Option<String>,
+    /// Subtitle languages there are to pick from.
+    #[serde(default)]
+    pub languages: Vec<SubtitleLanguage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricLine {
+    /// Milliseconds from the start; none for lyrics without timing.
+    pub start_ms: Option<u64>,
+    pub end_ms: Option<u64>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubtitleLanguage {
+    pub code: String,
+    pub name: String,
+    /// YouTube's automatic captions.
+    pub auto: bool,
+}
+
 /// A track's video, shown muted alongside the audio (nothing is downloaded).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -402,6 +438,11 @@ pub trait MusicSource: Send + Sync {
     /// Parts of the track to skip (sponsor reads and the like). None by default.
     fn skip_segments(&self, _source_id: &str) -> Result<Vec<SkipSegment>, SourceError> {
         Ok(Vec::new())
+    }
+
+    /// Lyrics, or the video's subtitles when there are none (`language`: those subtitles).
+    fn lyrics(&self, _source_id: &str, _language: Option<&str>) -> Result<Lyrics, SourceError> {
+        Err(SourceError::new(ErrorCode::NotFound, "this music source has no lyrics"))
     }
 
     /// The track's video, to show alongside its audio. `work_dir` holds the source's own files.

@@ -83,6 +83,13 @@ pub async fn player_skip_segments(state: State<'_, SourceState>, source_id: Stri
     blocking(move || source.skip_segments(&source_id)).await
 }
 
+/// A song's lyrics, or the subtitles of anything else (`language`: other subtitles).
+#[tauri::command]
+pub async fn player_lyrics(state: State<'_, SourceState>, source_id: String, language: Option<String>) -> Result<crate::source::Lyrics, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.lyrics(&source_id, language.as_deref())).await
+}
+
 /// The playing song's video, shown muted alongside its audio (podcast pictures, music videos).
 #[tauri::command]
 pub async fn player_video(
