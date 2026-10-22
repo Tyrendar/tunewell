@@ -147,6 +147,17 @@ export function moveUpcoming(s: QueueState, uid: string, to: number): QueueState
   return { ...s, items: [...head, ...reordered], unshuffledOrder: s.shuffle ? [...head, ...reordered].map((i) => i.uid) : [] };
 }
 
+/** Drop the songs you added (Add to queue, Play next) that haven't played; the list being played stays. */
+export function clearQueued(s: QueueState): QueueState {
+  const gone = new Set(upcoming(s).filter((i) => i.queued).map((i) => i.uid));
+  if (gone.size === 0) return s;
+  return {
+    ...s,
+    items: s.items.filter((i) => !gone.has(i.uid)),
+    unshuffledOrder: s.unshuffledOrder.filter((id) => !gone.has(id)),
+  };
+}
+
 /** Drop everything after the current item (history and current stay). */
 export function clearUpcoming(s: QueueState): QueueState {
   if (upcoming(s).length === 0) return s;

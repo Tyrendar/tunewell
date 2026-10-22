@@ -87,9 +87,16 @@ export function QueuePanel({ onClose }: QueuePanelProps) {
             {added > 0 && <span className="ml-1">· {added} added by you</span>}
           </h3>
           {next.length > 0 && (
-            <button type="button" onClick={queue.clearUpcoming} className="text-xs text-muted hover:text-text">
-              Clear
-            </button>
+            <div className="flex shrink-0 gap-3">
+              {added > 0 && (
+                <button type="button" onClick={queue.clearQueued} className="text-xs text-muted hover:text-text">
+                  Clear added
+                </button>
+              )}
+              <button type="button" onClick={queue.clearUpcoming} className="text-xs text-muted hover:text-text">
+                {added > 0 ? "Clear all" : "Clear"}
+              </button>
+            </div>
           )}
         </div>
 

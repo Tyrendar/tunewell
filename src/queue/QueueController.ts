@@ -139,6 +139,8 @@ export class QueueController {
   remove = (uid: string) => this.commit(Q.remove(this.state, uid), false);
   moveUpcoming = (uid: string, to: number) => this.commit(Q.moveUpcoming(this.state, uid, to), false);
   clearUpcoming = () => this.commit(Q.clearUpcoming(this.state), false);
+  /** Removes only the songs you added; the list being played stays. */
+  clearQueued = () => this.commit(Q.clearQueued(this.state), false);
   toggleShuffle = () => this.setShuffle(!this.state.shuffle);
   setShuffle = (on: boolean) => this.commit(Q.setShuffle(this.state, on, this.random, this.lastHeard), false);
   cycleRepeat = () => this.commit(Q.cycleRepeat(this.state), false);

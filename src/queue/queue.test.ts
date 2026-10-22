@@ -7,6 +7,7 @@ import {
   addToQueue,
   advance,
   back,
+  clearQueued,
   clearUpcoming,
   current,
   cycleRepeat,
@@ -69,6 +70,15 @@ describe("adding", () => {
     s = advance(advance(s, true).state, true).state; // e, then g
     s = addToQueue(s, item("h"));
     expect(view(s)).toEqual({ history: ["a", "d", "e"], current: "g", upcoming: ["h", "b", "c"] });
+  });
+
+  it("Clear added removes only the songs you added; the list goes on", () => {
+    let s = playNext(addToQueue(addToQueue(queue(["a", "b", "c"]), item("d")), item("e")), item("f"));
+    s = clearQueued(s);
+    expect(view(s)).toEqual({ history: [], current: "a", upcoming: ["b", "c"] });
+    expect(clearQueued(s)).toBe(s);
+    s = addToQueue(s, item("g"));
+    expect(view(s).upcoming, "adding again starts a new block").toEqual(["g", "b", "c"]);
   });
 
   it("adding several (e.g. a whole album) keeps their order", () => {

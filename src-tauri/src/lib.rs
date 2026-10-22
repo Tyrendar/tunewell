@@ -91,7 +91,8 @@ pub fn run() {
             log::info!("Tunewell {} starting", app.package_info().version);
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
-            let conn = db::open(&data_dir.join(DB_FILE))?;
+            let db_path = data_dir.join(DB_FILE);
+            let conn = db::open(&db_path)?;
             // Audio cache: the default folder, or the location chosen in Settings.
             // (Android may wipe its cache dir when storage runs low, so it keeps songs in app data.)
             #[cfg(desktop)]
@@ -102,19 +103,15 @@ pub fn run() {
             let chosen = settings::get(&conn, settings::CACHE_LOCATION)?.map(std::path::PathBuf::from);
             let music_source = music_source(app);
             let cache = Arc::new(cache::CacheManager::new(default_dir, chosen, vec![music_source.id().to_string()]));
-            // Tidy the cache at startup: index new files, expire long-unplayed songs.
-            let now = db::now_ms();
-            if let Err(e) = cache::CachePolicy::from_settings(&conn, now).and_then(|p| cache.maintain(&conn, &p, None, now)) {
-                log::warn!("cache check at startup failed: {e}");
-            }
-            app.manage(cache);
-            // Songs saved before artwork came in two sizes: let the source fill them in (no network).
-            match db::tracks::backfill_artwork_sizes(&conn, music_source.id(), |url| music_source.artwork_sizes(url)) {
-                Ok(0) => {}
-                Ok(n) => log::info!("artwork: upgraded {n} saved songs to two sizes"),
-                Err(e) => log::warn!("artwork upgrade failed: {e}"),
-            }
+            // Everything the UI's commands need is available at once: the page may ask for
+            // favorites or a playlist while the startup upkeep below is still going.
+            app.manage(cache.clone());
             app.manage(db::Db(Mutex::new(conn)));
+            app.manage(commands::SourceState::new(music_source.clone()));
+            // Startup upkeep (it reads every cached file): on its own connection, in the
+            // background, so it never holds up the library (the database allows both at once).
+            let upkeep_source = music_source.clone();
+            std::thread::spawn(move || startup_upkeep(&db_path, &cache, upkeep_source.as_ref()));
             tray::create(app.handle());
             // The window starts hidden and is shown when the UI reports it's ready
             // (no flash of unstyled content). Safety net: show it anyway after 5 s.
@@ -125,9 +122,7 @@ pub fn run() {
             });
             // The source service starts lazily on the first request.
             // Start the music services in the background so the first search is quick.
-            let warm = music_source.clone();
-            std::thread::spawn(move || warm.warm_up());
-            app.manage(commands::SourceState::new(music_source));
+            std::thread::spawn(move || music_source.warm_up());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -201,4 +196,24 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tunewell");
+}
+
+/// Tidies the cache (indexes new files, expires long-unplayed songs) and fills in artwork
+/// sizes for songs saved before there were two. Problems are logged: the app works without.
+fn startup_upkeep(db_path: &std::path::Path, cache: &cache::CacheManager, source: &dyn source::MusicSource) {
+    let started = std::time::Instant::now();
+    let conn = match db::open(db_path) {
+        Ok(conn) => conn,
+        Err(e) => return log::warn!("startup upkeep: couldn't open the database: {e}"),
+    };
+    let now = db::now_ms();
+    if let Err(e) = cache::CachePolicy::from_settings(&conn, now).and_then(|p| cache.maintain(&conn, &p, None, now)) {
+        log::warn!("cache check at startup failed: {e}");
+    }
+    match db::tracks::backfill_artwork_sizes(&conn, source.id(), |url| source.artwork_sizes(url)) {
+        Ok(0) => {}
+        Ok(n) => log::info!("artwork: upgraded {n} saved songs to two sizes"),
+        Err(e) => log::warn!("artwork upgrade failed: {e}"),
+    }
+    log::info!("startup upkeep took {} ms", started.elapsed().as_millis());
 }

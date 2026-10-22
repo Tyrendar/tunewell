@@ -443,11 +443,34 @@ pub async fn cache_clear(app: AppHandle, cache: State<'_, Arc<CacheManager>>) ->
     .await
 }
 
+/// The library database. A request can arrive while the app is still starting (the page
+/// loads alongside): it waits for the database for a while rather than failing.
+fn db_state(app: &AppHandle) -> db::Result<State<'_, Db>> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        if let Some(db) = app.try_state::<Db>() {
+            return Ok(db);
+        }
+        if std::time::Instant::now() > deadline {
+            return Err(DbError::Message("the library isn't ready yet".into()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Runs a short database operation on the current thread (already off the async runtime).
-fn with_conn<T>(app: &AppHandle, work: impl FnOnce(&rusqlite::Connection) -> db::Result<T>) -> db::Result<T> {
-    let db = app.state::<Db>();
+fn with_conn<T, F: FnOnce(&rusqlite::Connection) -> db::Result<T>>(app: &AppHandle, work: F) -> db::Result<T> {
+    let db = db_state(app)?;
+    let asked = std::time::Instant::now();
     let conn = db.0.lock().unwrap_or_else(PoisonError::into_inner);
-    work(&conn)
+    let waited = asked.elapsed();
+    let result = work(&conn);
+    // Everything waits while the database is held: name what's slow.
+    let (held, slow) = (asked.elapsed() - waited, std::time::Duration::from_millis(200));
+    if waited > slow || held > slow {
+        log::warn!("slow database use: {} waited {} ms, held {} ms", std::any::type_name::<F>(), waited.as_millis(), held.as_millis());
+    }
+    result
 }
 
 /// Search used by imports (matching each imported song). Unlike `source_search`, it isn't
@@ -586,11 +609,7 @@ async fn with_db<T: Send + 'static>(
     app: AppHandle,
     work: impl FnOnce(&rusqlite::Connection) -> db::Result<T> + Send + 'static,
 ) -> Result<T, CommandError> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let db = app.state::<Db>();
-        let conn = db.0.lock().unwrap_or_else(PoisonError::into_inner);
-        work(&conn).map_err(CommandError::from)
-    })
+    tauri::async_runtime::spawn_blocking(move || with_conn(&app, work).map_err(CommandError::from))
     .await
     .unwrap_or_else(|e| Err(CommandError { code: "database", message: format!("background task failed: {e}") }))
 }
