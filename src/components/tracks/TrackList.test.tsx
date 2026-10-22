@@ -1,12 +1,25 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SourceTrack } from "../../sources";
 import { NavigationContext } from "../../navigation";
 import { TrackList } from "./TrackList";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []) }));
+// Rust is faked: "cached" lists the songs in the cache; removing one is recorded.
+let cached: string[] = [];
+const removed: unknown[] = [];
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (command: string, args: { songs?: unknown }) => {
+    if (command === "cache_downloaded") return cached;
+    if (command === "cache_remove_tracks") {
+      removed.push(args.songs);
+      cached = [];
+      return { removed: 1, freedBytes: 3 * 1024 ** 2, kept: [] };
+    }
+    return [];
+  }),
+}));
 afterEach(cleanup);
 
 /** Tab into the list (the keyboard, not a tap). */
@@ -110,6 +123,19 @@ describe("TrackList", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Play next" }));
     expect(log).toContain("next b@1");
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("a cached song's menu can remove it from the cache", async () => {
+    const { offline } = await import("../../cache/offline");
+    cached = ["youtube-b"];
+    await offline.refresh();
+    render(<Harness log={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "More options for Karma Police" }));
+    expect(screen.queryByRole("menuitem", { name: "Remove from cache" }), "not cached: not offered").toBeNull();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "More options for No Surprises" }));
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Remove from cache" })));
+    await waitFor(() => expect(removed).toEqual([[{ source: "youtube", sourceId: "b" }]]));
   });
 
   it("the same song twice: rows are told apart by their keys", () => {

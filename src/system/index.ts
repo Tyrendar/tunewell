@@ -101,11 +101,15 @@ export function startSystemIntegration(): () => void {
 
   attempt("start times", () => connectStartTimes(player));
 
-  // Android: the "downloaded" marks. Playing a song downloads it too, so look again when a
-  // song starts and once it has had time to finish downloading.
+  // Which songs are cached (Android: the "downloaded" marks; both: "Remove from cache").
+  // Playing a song caches it too, so look again when a song starts and once it has had time
+  // to finish downloading. Android also downloads what kept playlists are missing.
   attempt("offline marks", () => {
-    if (!platform.hasOfflineDownloads) return;
     void offline.refresh();
+    if (platform.hasOfflineDownloads) {
+      void offline.loadKept();
+      void offline.sync().catch((e) => console.warn("Couldn't download the kept playlists:", e));
+    }
     let playId = -1;
     let later: ReturnType<typeof setTimeout> | undefined;
     const stop = player.subscribe(() => {

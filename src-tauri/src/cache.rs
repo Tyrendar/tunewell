@@ -140,6 +140,8 @@ impl CachePolicy {
         let mut protected = playlists::tracks_in_playlists_used_since(conn, now - settings::PLAYLIST_IN_USE_DAYS * DAY_MS)?;
         // Favorites work like a playlist that's always in use.
         protected.extend(db::favorites::track_ids(conn)?);
+        // So do playlists kept for offline listening.
+        protected.extend(crate::offline::kept_track_ids(conn)?);
         Ok(Self {
             max_bytes: settings::cache_max_bytes(conn)? as u64,
             expire_after_ms: (expire_days > 0).then_some(expire_days * DAY_MS),
@@ -275,6 +277,29 @@ impl CacheManager {
             removed |= index::remove(conn, track.id)?.is_some();
         }
         Ok(removed)
+    }
+
+    /// Deletes these songs' files (`(source, source_id)`), scanning the folder once.
+    /// Returns how many songs had files, and the bytes freed.
+    pub fn remove_many(&self, conn: &Connection, songs: &HashSet<(String, String)>) -> db::Result<(u64, u64)> {
+        let (mut removed, mut freed) = (HashSet::new(), 0);
+        for (path, file) in self.owned_files() {
+            let key = (file.source.clone(), file.source_id.clone());
+            if !songs.contains(&key) {
+                continue;
+            }
+            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            if std::fs::remove_file(&path).is_ok() {
+                freed += size;
+                removed.insert(key);
+            }
+        }
+        for (source, source_id) in songs {
+            if let Some(track) = tracks::find_by_source(conn, source, source_id)? {
+                index::remove(conn, track.id)?;
+            }
+        }
+        Ok((removed.len() as u64, freed))
     }
 
     /// Deletes every cached song (only files the cache owns). Returns the bytes freed.
@@ -495,6 +520,36 @@ mod tests {
     }
 
     const BIG: u64 = u64::MAX;
+
+    #[test]
+    fn several_songs_go_in_one_pass_and_their_index_rows_too() {
+        let fx = fixture("remove-many");
+        let now = now();
+        let (a, _b) = (fx.song("a", 100, now), fx.song("b", 200, now));
+        let c = fx.song("c", 300, now);
+        let songs = [("youtube", "a"), ("youtube", "c"), ("youtube", "not-cached")]
+            .iter()
+            .map(|(s, i)| (s.to_string(), i.to_string()))
+            .collect();
+        assert_eq!(fx.cache.remove_many(&fx.conn, &songs).unwrap(), (2, 400));
+        assert_eq!(fx.files(), vec!["b [youtube-b].webm"]);
+        assert!(fx.cache.get(&fx.conn, a).unwrap().is_none());
+        assert!(fx.cache.get(&fx.conn, c).unwrap().is_none());
+    }
+
+    #[test]
+    fn songs_of_playlists_kept_offline_are_protected_however_old() {
+        let fx = fixture("kept-offline");
+        let now = now();
+        let kept = fx.song("kept", 100, now);
+        let list = db::playlists::create(&fx.conn, "Road trip").unwrap().id;
+        db::playlists::add_track(&fx.conn, list, kept).unwrap();
+        // Old enough not to count as "in use" any more.
+        fx.conn.execute("UPDATE playlists SET updated_at = 0", []).unwrap();
+        assert!(!CachePolicy::from_settings(&fx.conn, now).unwrap().protected.contains(&kept));
+        crate::offline::set_kept(&fx.conn, Some(list), true).unwrap();
+        assert!(CachePolicy::from_settings(&fx.conn, now).unwrap().protected.contains(&kept));
+    }
 
     #[test]
     fn favorites_are_kept_like_songs_of_a_playlist_in_use() {

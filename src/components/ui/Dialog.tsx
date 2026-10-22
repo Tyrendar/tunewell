@@ -40,7 +40,7 @@ export function Dialog({ title, onClose, children }: DialogProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center whitespace-normal bg-black/60 p-6"
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div

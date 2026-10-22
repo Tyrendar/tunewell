@@ -73,7 +73,6 @@ development sandbox and needs checking on Windows.
   downloaded songs. YouTube's machine translations of automatic captions aren't offered.
 - Library tabs show up to 200 songs; History loads 100 at a time ("Show older").
 - No way to clear History or remove single entries yet.
-- Favorites aren't protected from cache expiry (playlists in use are).
 - Changing the cache location clears the old cache instead of moving it.
 - Keyboard shortcuts are fixed (listed in Settings → Application).
 - Playlists aren't listed in the sidebar (only on the Playlists page).

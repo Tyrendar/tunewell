@@ -11,7 +11,8 @@ import { playerActions, usePlayerState } from "../player/usePlayer";
 import { playlistsStore, usePlaylistsState } from "../playlists/usePlaylists";
 import { queue } from "../queue/useQueue";
 import { platform } from "../platform";
-import { DownloadButton } from "../components/playlists/DownloadButton";
+import { DownloadButton, RemoveDownloadDialog } from "../components/playlists/DownloadButton";
+import { isKept, offlineKey, useOffline } from "../cache/offline";
 import { PlaylistRecommendations } from "../components/playlists/PlaylistRecommendations";
 import { PlaylistToolbar, usePlaylistTools } from "../components/playlists/PlaylistTools";
 import { buttonRow } from "../components/ui/buttonRow";
@@ -29,7 +30,8 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
   const player = usePlayerState();
   const [selected, setSelected] = useState<string | null>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
-  const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "delete" | "uncache" | null>(null);
+  const offlineState = useOffline();
 
   useEffect(() => {
     void playlistsStore.loadDetail(id);
@@ -128,6 +130,8 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
             </button>
             {platform.hasOfflineDownloads && tracks.length > 0 && (
               <DownloadButton
+                collection={id}
+                name={playlist.name}
                 tracks={tracks}
                 // In-use playlists keep their songs when the cache is cleaned up.
                 onStart={() => void playlistsStore.markPlayed(id)}
@@ -209,6 +213,9 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
           onClose={() => setMenuAt(null)}
           actions={[
             { label: "Rename", onSelect: () => setDialog("rename") },
+            ...(isKept(offlineState.kept, id) || tracks.some((t) => offlineState.downloaded.has(offlineKey(t)))
+              ? [{ label: platform.hasOfflineDownloads ? "Remove download" : "Remove from cache", onSelect: () => setDialog("uncache" as const) }]
+              : []),
             { label: "Delete playlist", onSelect: () => setDialog("delete") },
           ]}
         />
@@ -223,6 +230,7 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
           onSubmit={(name) => playlistsStore.rename(id, name)}
         />
       )}
+      {dialog === "uncache" && <RemoveDownloadDialog collection={id} name={playlist.name} onClose={() => setDialog(null)} />}
       {dialog === "delete" && (
         <ConfirmDialog
           title="Delete playlist?"

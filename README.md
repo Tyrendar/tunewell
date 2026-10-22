@@ -49,7 +49,9 @@ YouTube interfaces and isn't distributed.
 - **Queue:** play next, add to queue, reorder, shuffle and repeat. Shuffle plays every song once
   before repeating any, songs not heard in the last week first, and reshuffles each round on repeat.
 - **Cache:** every played song is kept for offline replay, with a size limit and expiry;
-  favorites and songs in playlists you use are protected (details below).
+  favorites and songs in playlists you use or keep downloaded are protected (details below).
+  **Remove from cache** (Remove download on Android) frees a song's space from its menu, or a
+  whole playlist's / Favorites' from the playlist's menu.
 - Light / dark / system theme; the queue and playback position are restored at startup.
 
 **Windows**
@@ -64,6 +66,10 @@ YouTube interfaces and isn't distributed.
 - Background playback with notification and lock-screen controls, headset and Bluetooth
   buttons, audio focus (pauses for calls and other apps; unplugging headphones pauses).
 - **Download** whole playlists (or Favorites) for offline listening; downloaded songs are marked.
+  A downloaded playlist stays downloaded: songs added to it later (by hand, by favoriting, or by
+  updating an import) are downloaded too, missing ones are fetched again at startup, and the
+  cache never removes its songs. Tapping **Downloaded** (or the playlist's menu) removes the
+  download; songs another downloaded playlist keeps stay.
 - **Equalizer** (More > Equalizer, or Settings > Playback), for Tunewell's sound only, on every
   output (speaker, headphones, Bluetooth). **Simple:** ten sliders (31 Hz to 16 kHz) with
   presets; boosts lower the volume just enough not to distort. **Advanced:** up to 20

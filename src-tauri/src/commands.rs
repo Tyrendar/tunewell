@@ -136,18 +136,157 @@ pub async fn cache_download(
     tracks: Vec<SourceTrack>,
 ) -> Result<serde_json::Value, SourceError> {
     let (music_source, dir) = (state.source.clone(), cache.dir());
-    let items: Vec<serde_json::Value> = tracks
-        .iter()
-        .filter(|t| t.source == music_source.id())
-        .map(|t| {
-            let id = t.source_id.trim();
-            serde_json::json!({
-                "source_id": id,
-                "basename": crate::cache::file_stem(&t.title, t.artist.as_deref(), music_source.id(), id),
-            })
-        })
-        .collect();
+    let items = download_items(music_source.as_ref(), tracks.iter().map(|t| (t.source.as_str(), t.source_id.as_str(), t.title.as_str(), t.artist.as_deref())));
     blocking(move || music_source.downloads("add", serde_json::json!({ "dest_dir": dir, "items": items }))).await
+}
+
+/// Songs as the download queue wants them (other sources' songs left out).
+fn download_items<'a>(source: &dyn MusicSource, songs: impl IntoIterator<Item = (&'a str, &'a str, &'a str, Option<&'a str>)>) -> Vec<serde_json::Value> {
+    songs
+        .into_iter()
+        .filter(|(song_source, ..)| *song_source == source.id())
+        .map(|(_, source_id, title, artist)| {
+            let id = source_id.trim();
+            serde_json::json!({ "source_id": id, "basename": crate::cache::file_stem(title, artist, source.id(), id) })
+        })
+        .collect()
+}
+
+/// Queues the songs of every playlist kept offline (and Favorites, if kept) that aren't
+/// downloaded yet: the queue skips downloaded and queued ones. Runs in the background after
+/// anything that can add songs to them; problems are logged. `cancel_first`: drop the queue
+/// first (a playlist stopped being kept).
+fn sync_offline(app: &AppHandle, cancel_first: bool) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = app.state::<SourceState>().source.clone();
+        if cancel_first {
+            if let Err(e) = source.downloads("cancel", serde_json::json!({})) {
+                log::warn!("couldn't stop the downloads: {}", e.message);
+            }
+        }
+        let songs = match with_conn(&app, crate::offline::kept_tracks) {
+            Ok(songs) if !songs.is_empty() => songs,
+            Ok(_) => return,
+            Err(e) => return log::warn!("couldn't read the playlists kept offline: {e}"),
+        };
+        let dir = app.state::<Arc<CacheManager>>().dir();
+        let items = download_items(source.as_ref(), songs.iter().map(|t| (t.source.as_str(), t.source_id.as_str(), t.title.as_str(), t.artist_name.as_deref())));
+        if let Err(e) = source.downloads("add", serde_json::json!({ "dest_dir": dir, "items": items })) {
+            log::warn!("couldn't queue the songs kept offline: {}", e.message);
+        }
+    });
+}
+
+/// Which playlists (and whether Favorites) are kept for offline listening.
+#[tauri::command]
+pub async fn offline_kept(app: AppHandle) -> Result<crate::offline::Kept, CommandError> {
+    with_db(app, crate::offline::kept).await
+}
+
+/// Keeps a playlist (or Favorites: no id) downloaded: its songs now, and any added later.
+#[tauri::command]
+pub async fn offline_keep(app: AppHandle, playlist_id: Option<i64>) -> Result<crate::offline::Kept, CommandError> {
+    let handle = app.clone();
+    let kept = with_db(app, move |conn| {
+        crate::offline::set_kept(conn, playlist_id, true)?;
+        crate::offline::kept(conn)
+    })
+    .await?;
+    sync_offline(&handle, false);
+    Ok(kept)
+}
+
+/// Downloads what the kept playlists are missing (at startup: songs that failed offline,
+/// or that were removed from the cache some other way).
+#[tauri::command]
+pub async fn offline_sync(app: AppHandle) -> Result<(), CommandError> {
+    sync_offline(&app, false);
+    Ok(())
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SongRef {
+    pub source: String,
+    pub source_id: String,
+}
+
+/// What removing songs from the cache did.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheRemoval {
+    /// Songs whose files were deleted.
+    pub removed: u64,
+    pub freed_bytes: u64,
+    /// Songs left alone because a downloaded playlist (or Favorites) keeps them.
+    pub kept: Vec<KeptSong>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptSong {
+    pub source: String,
+    pub source_id: String,
+    pub title: String,
+    /// The collections keeping it ("Favorites", playlist names).
+    pub by: Vec<String>,
+}
+
+/// Deletes songs' cached copies (downloads included). `except`: the collection being
+/// removed, whose own keeping doesn't count. Songs another kept collection holds stay.
+fn remove_from_cache(
+    conn: &rusqlite::Connection,
+    cache: &CacheManager,
+    songs: impl IntoIterator<Item = (String, String)>,
+    except: Option<crate::offline::Collection>,
+) -> db::Result<CacheRemoval> {
+    let mut result = CacheRemoval::default();
+    let mut remove = std::collections::HashSet::new();
+    for (source, source_id) in songs {
+        if let Some(track) = tracks::find_by_source(conn, &source, &source_id)? {
+            let by = crate::offline::keepers(conn, track.id, except)?;
+            if !by.is_empty() {
+                result.kept.push(KeptSong { source, source_id, title: track.title, by });
+                continue;
+            }
+        }
+        remove.insert((source, source_id));
+    }
+    (result.removed, result.freed_bytes) = cache.remove_many(conn, &remove)?;
+    Ok(result)
+}
+
+/// Removes songs from the cache (their downloads), e.g. from a song's menu.
+#[tauri::command]
+pub async fn cache_remove_tracks(app: AppHandle, cache: State<'_, Arc<CacheManager>>, songs: Vec<SongRef>) -> Result<CacheRemoval, CommandError> {
+    let cache = cache.inner().clone();
+    with_db(app, move |conn| remove_from_cache(conn, &cache, songs.into_iter().map(|s| (s.source, s.source_id)), None)).await
+}
+
+/// Stops keeping a playlist (or Favorites: no id) offline and removes its songs from the
+/// cache, except songs another kept playlist holds.
+#[tauri::command]
+pub async fn cache_remove_collection(
+    app: AppHandle,
+    cache: State<'_, Arc<CacheManager>>,
+    playlist_id: Option<i64>,
+) -> Result<CacheRemoval, CommandError> {
+    let (cache, handle) = (cache.inner().clone(), app.clone());
+    let (result, was_kept) = with_db(app, move |conn| {
+        let kept = crate::offline::kept(conn)?;
+        let was_kept = playlist_id.map_or(kept.favorites, |id| kept.playlist_ids.contains(&id));
+        crate::offline::set_kept(conn, playlist_id, false)?;
+        let songs = crate::offline::tracks_of(conn, playlist_id)?;
+        let result = remove_from_cache(conn, &cache, songs.into_iter().map(|t| (t.source, t.source_id)), Some(playlist_id))?;
+        Ok((result, was_kept))
+    })
+    .await?;
+    // Its songs may still be queued: start the queue over with what's still kept.
+    if was_kept {
+        sync_offline(&handle, true);
+    }
+    Ok(result)
 }
 
 /// The offline-download queue: "status" or "cancel" (stops the songs not downloaded yet).
@@ -513,7 +652,10 @@ pub async fn favorites_list(app: AppHandle) -> Result<Vec<FavoriteTrack>, Comman
 
 #[tauri::command]
 pub async fn favorites_add(app: AppHandle, track: SourceTrack) -> Result<FavoriteTrack, CommandError> {
-    with_db(app, move |conn| library::favorite(conn, &track, db::now_ms())).await
+    let handle = app.clone();
+    let favorite = with_db(app, move |conn| library::favorite(conn, &track, db::now_ms())).await?;
+    sync_offline(&handle, false); // Favorites may be kept offline
+    Ok(favorite)
 }
 
 #[tauri::command]
@@ -546,7 +688,8 @@ pub async fn playlists_rename(app: AppHandle, playlist_id: i64, name: String) ->
 /// Creates (or updates) a normal playlist from an import, in one transaction.
 #[tauri::command]
 pub async fn playlists_import(app: AppHandle, import: PlaylistImport) -> Result<PlaylistSummary, CommandError> {
-    with_db(app, move |conn| {
+    let handle = app.clone();
+    let summary = with_db(app, move |conn| {
         let summary = playlist_ops::import(conn, &import, db::now_ms())?;
         log::info!(
             "imported {} songs from {} as playlist {} ({})",
@@ -557,7 +700,9 @@ pub async fn playlists_import(app: AppHandle, import: PlaylistImport) -> Result<
         );
         Ok(summary)
     })
-    .await
+    .await?;
+    sync_offline(&handle, false); // updating a playlist kept offline downloads its new songs
+    Ok(summary)
 }
 
 /// A playlist imported earlier from the same origin (to offer updating it), with its matches.
@@ -587,7 +732,10 @@ pub async fn playlists_add_track(
     playlist_id: i64,
     track: SourceTrack,
 ) -> Result<PlaylistSummary, CommandError> {
-    with_db(app, move |conn| playlist_ops::add_track(conn, playlist_id, &track)).await
+    let handle = app.clone();
+    let summary = with_db(app, move |conn| playlist_ops::add_track(conn, playlist_id, &track)).await?;
+    sync_offline(&handle, false); // the playlist may be kept offline
+    Ok(summary)
 }
 
 #[tauri::command]

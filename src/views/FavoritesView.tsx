@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { DownloadButton } from "../components/playlists/DownloadButton";
+import { DownloadButton, RemoveDownloadDialog } from "../components/playlists/DownloadButton";
+import { offlineKey, useOffline } from "../cache/offline";
 import { PlaylistCover } from "../components/playlists/PlaylistCover";
 import { PlaylistRecommendations } from "../components/playlists/PlaylistRecommendations";
 import { PlaylistToolbar, usePlaylistTools } from "../components/playlists/PlaylistTools";
@@ -31,6 +32,8 @@ export function FavoritesView() {
   const fav = useFavoritesState();
   const player = usePlayerState();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [uncache, setUncache] = useState(false);
+  const offlineState = useOffline();
 
   const rows = useMemo(() => fav.tracks.map((t) => ({ key: favoriteKey(t), track: t, item: t })), [fav.tracks]);
   const tools = usePlaylistTools(rows);
@@ -81,7 +84,19 @@ export function FavoritesView() {
               >
                 <ShuffleIcon size={16} /> Shuffle
               </button>
-              {platform.hasOfflineDownloads && <DownloadButton tracks={allTracks} />}
+              {platform.hasOfflineDownloads ? (
+                <DownloadButton collection="favorites" name="Favorites" tracks={allTracks} />
+              ) : (
+                allTracks.some((t) => offlineState.downloaded.has(offlineKey(t))) && (
+                  <button
+                    type="button"
+                    onClick={() => setUncache(true)}
+                    className="inline-flex items-center gap-2 rounded-full bg-raised px-5 py-2.5 text-sm font-medium hover:bg-line"
+                  >
+                    Remove from cache
+                  </button>
+                )
+              )}
               <button
                 type="button"
                 onClick={() => queue.addAllToQueue(shownTracks)}
@@ -153,6 +168,7 @@ export function FavoritesView() {
       )}
 
       <PlaylistRecommendations listKey="favorites" tracks={seedTracks} addTo="Favorites" onAdd={addFavorite} />
+      {uncache && <RemoveDownloadDialog collection="favorites" name="Favorites" onClose={() => setUncache(false)} />}
     </>
   );
 }

@@ -3,7 +3,9 @@ import { formatDurationMs } from "../../lib/format";
 import type { SourceTrack } from "../../sources";
 import { TrackArtwork } from "../ui/Artwork";
 import { ClockIcon, DownloadedIcon, MoreIcon, PauseIcon, PlayIcon, VolumeIcon } from "../ui/icons";
-import { offlineKey, useOffline } from "../../cache/offline";
+import { offline, offlineKey, useOffline } from "../../cache/offline";
+import { describeRemoval } from "../playlists/DownloadButton";
+import { toast } from "../../lib/toasts";
 import { TrackMenu, type MenuAction } from "../ui/TrackMenu";
 import { FavoriteButton } from "../ui/FavoriteButton";
 import { favoritesStore } from "../../favorites/useFavorites";
@@ -305,6 +307,16 @@ export function TrackList({
             { label: "Add to playlist…", onSelect: () => addToPlaylist.open(menu.result) },
             ...artistRefsOf(menu.result).map((ref) => ({ label: `Go to ${ref.name}`, onSelect: () => navigate("artist", ref) })),
             { label: "Song info", onSelect: () => songInfo.open(menu.result) },
+            ...(offlineState.downloaded.has(offlineKey(menu.result))
+              ? [{
+                  label: platform.hasOfflineDownloads ? "Remove download" : "Remove from cache",
+                  onSelect: () =>
+                    void offline.removeSongs([menu.result]).then(
+                      (r) => toast.show(describeRemoval(r)),
+                      () => toast.show("Couldn't remove the song from the cache", "error"),
+                    ),
+                }]
+              : []),
             favoritesStore.isFavorite(menu.result)
               ? { label: "Remove from favorites", onSelect: () => void favoritesStore.toggle(menu.result) }
               : { label: "Add to favorites", onSelect: () => void favoritesStore.toggle(menu.result) },

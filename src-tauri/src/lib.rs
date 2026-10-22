@@ -3,6 +3,7 @@ pub mod cache;
 mod commands;
 mod library;
 mod native_player;
+mod offline;
 mod playlists;
 mod recommendations;
 pub mod settings;
@@ -161,6 +162,11 @@ pub fn run() {
             commands::player_video,
             commands::player_skip_segments,
             commands::player_lyrics,
+            commands::offline_kept,
+            commands::offline_keep,
+            commands::offline_sync,
+            commands::cache_remove_tracks,
+            commands::cache_remove_collection,
             commands::player_invalidate,
             commands::player_prefetch,
             commands::cache_get_info,
