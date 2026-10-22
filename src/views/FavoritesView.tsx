@@ -84,18 +84,15 @@ export function FavoritesView() {
               >
                 <ShuffleIcon size={16} /> Shuffle
               </button>
-              {platform.hasOfflineDownloads ? (
-                <DownloadButton collection="favorites" name="Favorites" tracks={allTracks} />
-              ) : (
-                allTracks.some((t) => offlineState.downloaded.has(offlineKey(t))) && (
-                  <button
-                    type="button"
-                    onClick={() => setUncache(true)}
-                    className="inline-flex items-center gap-2 rounded-full bg-raised px-5 py-2.5 text-sm font-medium hover:bg-line"
-                  >
-                    Remove from cache
-                  </button>
-                )
+              {platform.hasOfflineDownloads && <DownloadButton collection="favorites" name="Favorites" tracks={allTracks} />}
+              {!offlineState.kept.favorites && allTracks.some((t) => offlineState.downloaded.has(offlineKey(t))) && (
+                <button
+                  type="button"
+                  onClick={() => setUncache(true)}
+                  className="inline-flex items-center gap-2 rounded-full bg-raised px-5 py-2.5 text-sm font-medium hover:bg-line"
+                >
+                  {platform.hasOfflineDownloads ? "Remove download" : "Remove from cache"}
+                </button>
               )}
               <button
                 type="button"

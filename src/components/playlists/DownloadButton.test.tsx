@@ -18,6 +18,10 @@ vi.mock("@tauri-apps/api/core", () => ({
       return kept;
     }
     if (command === "offline_sync") return null;
+    if (command === "offline_stop") {
+      kept = { ...kept, playlistIds: kept.playlistIds.filter((id) => id !== args.playlistId) };
+      return kept;
+    }
     if (command === "cache_downloads") return { pending, done: 0, failed: 0 };
     if (command === "cache_remove_collection") {
       kept = { favorites: false, playlistIds: [] };
@@ -56,7 +60,7 @@ describe("download button", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: /Download/ })));
     expect(calls.some(([c, a]) => c === "offline_keep" && (a as { playlistId: number }).playlistId === 7)).toBe(true);
     expect(toasts).toEqual(["Downloading 2 songs in the background"]);
-    await screen.findByRole("button", { name: /Downloading, 0 of 2/ });
+    await screen.findByRole("button", { name: /Stop downloading \(0 of 2/ });
   });
 
   it("kept and complete: Downloaded; tapping it asks, then removes the download", async () => {
@@ -71,6 +75,21 @@ describe("download button", () => {
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Remove" })));
     await waitFor(() => expect(toasts).toEqual(['Removed 1 song (4 MB). "Bee" stays: Gym keeps it downloaded.']));
     expect(screen.getByRole("button", { name: /Download/ }).textContent?.trim()).toBe("Download");
+  });
+
+  it("while songs are still coming, tapping stops at once (no question); the downloaded ones stay", async () => {
+    kept = { favorites: false, playlistIds: [7] };
+    downloaded = ["youtube-a"];
+    pending = 1;
+    await offline.loadKept();
+    await offline.refresh();
+    render(<DownloadButton collection={7} name="Road trip" tracks={songs} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /Stop downloading \(1 of 2/ })));
+    expect(calls.some(([c, a]) => c === "offline_stop" && (a as { playlistId: number }).playlistId === 7)).toBe(true);
+    expect(calls.some(([c]) => c === "cache_remove_collection"), "nothing is deleted").toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(toasts).toEqual(["Stopped. 1 of 2 songs stay downloaded."]);
+    expect(screen.getByRole("button", { name: /Download/ }).textContent?.trim()).toBe("Download · 1 of 2");
   });
 
   it("kept but missing songs (added offline, or failed): fetches them when shown", async () => {

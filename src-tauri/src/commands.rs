@@ -197,6 +197,20 @@ pub async fn offline_keep(app: AppHandle, playlist_id: Option<i64>) -> Result<cr
     Ok(kept)
 }
 
+/// Stops downloading a playlist (or Favorites: no id): it's no longer kept, so nothing more
+/// is downloaded for it; the songs already downloaded stay. Other kept playlists go on.
+#[tauri::command]
+pub async fn offline_stop(app: AppHandle, playlist_id: Option<i64>) -> Result<crate::offline::Kept, CommandError> {
+    let handle = app.clone();
+    let kept = with_db(app, move |conn| {
+        crate::offline::set_kept(conn, playlist_id, false)?;
+        crate::offline::kept(conn)
+    })
+    .await?;
+    sync_offline(&handle, true);
+    Ok(kept)
+}
+
 /// Downloads what the kept playlists are missing (at startup: songs that failed offline,
 /// or that were removed from the cache some other way).
 #[tauri::command]

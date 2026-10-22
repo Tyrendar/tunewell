@@ -42,8 +42,9 @@ export function RemoveDownloadDialog({ collection, name, onClose }: { collection
 
 /**
  * Android: keep the playlist (or Favorites) downloaded for offline listening: its songs now,
- * and every song added to it later. Shows how many are downloaded; once kept, tapping offers
- * to remove the download.
+ * and every song added to it later. Shows how many are downloaded. While songs are still
+ * coming, tapping stops (what's downloaded stays); once complete, tapping offers to remove
+ * the download.
  */
 export function DownloadButton({ collection, name, tracks, onStart }: { collection: OfflineCollection; name: string; tracks: SourceTrack[]; onStart?: () => void }) {
   const state = useOffline();
@@ -65,6 +66,15 @@ export function DownloadButton({ collection, name, tracks, onStart }: { collecti
     if (missing) void offline.sync().catch(() => {});
   }, [missing]);
 
+  const stop = async () => {
+    try {
+      await offline.stop(collection);
+      toast.show(`Stopped. ${done} of ${total} ${total === 1 ? "song stays" : "songs stay"} downloaded.`);
+    } catch (e) {
+      toast.show(`Couldn't stop the download: ${errorMessage(e)}`, "error");
+    }
+  };
+
   const start = async () => {
     setBusy(true);
     try {
@@ -85,16 +95,13 @@ export function DownloadButton({ collection, name, tracks, onStart }: { collecti
         <button type="button" disabled={busy} onClick={() => void start()} className={base}>
           <DownloadIcon size={16} /> Download{done > 0 && done < total ? ` · ${done} of ${total}` : ""}
         </button>
+      ) : done < total ? (
+        <button type="button" onClick={() => void stop()} aria-label={`Stop downloading (${done} of ${total} downloaded)`} className={base}>
+          {downloading ? <span className="spinner text-brass" aria-hidden="true" /> : <DownloadIcon size={16} />} Stop · {done} of {total}
+        </button>
       ) : (
-        <button
-          type="button"
-          aria-pressed="true"
-          aria-label={done === total ? "Downloaded (tap to remove the download)" : `Downloading, ${done} of ${total} (tap to remove the download)`}
-          onClick={() => setConfirm(true)}
-          className={base}
-        >
-          {downloading ? <span className="spinner text-brass" aria-hidden="true" /> : <DownloadedIcon size={16} className="text-brass" />}
-          {done === total ? "Downloaded" : `${done} of ${total}`}
+        <button type="button" aria-pressed="true" aria-label="Downloaded (tap to remove the download)" onClick={() => setConfirm(true)} className={base}>
+          <DownloadedIcon size={16} className="text-brass" /> Downloaded
         </button>
       )}
       {confirm && <RemoveDownloadDialog collection={collection} name={name} onClose={() => setConfirm(false)} />}

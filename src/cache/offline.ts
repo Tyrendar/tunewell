@@ -97,6 +97,13 @@ class OfflineStore {
     this.watch();
   };
 
+  /** Stops downloading a playlist (or Favorites): what's downloaded stays, nothing more comes. */
+  stop = async (collection: OfflineCollection) => {
+    const kept = await invoke<KeptOffline>("offline_stop", { playlistId: playlistIdOf(collection) });
+    this.set({ kept, requested: new Set() });
+    this.watch();
+  };
+
   /** Downloads what the kept playlists are missing (at startup, or when one is opened). */
   sync = async () => {
     await invoke("offline_sync");
