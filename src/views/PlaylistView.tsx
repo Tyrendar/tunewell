@@ -9,7 +9,7 @@ import { formatRelative } from "../lib/format";
 import { toSourceTrack } from "../library/types";
 import { playerActions, usePlayerState } from "../player/usePlayer";
 import { playlistsStore, usePlaylistsState } from "../playlists/usePlaylists";
-import { duplicateEntries } from "../playlists/types";
+import { duplicateEntries, type PlaylistEntry } from "../playlists/types";
 import { exclusions, useExclusions } from "../recommendations/exclusions";
 import { toast } from "../lib/toasts";
 import { errorMessage } from "../lib/errors";
@@ -20,6 +20,7 @@ import { isKept, offlineKey, useOffline } from "../cache/offline";
 import { PlaylistRecommendations } from "../components/playlists/PlaylistRecommendations";
 import { PlaylistToolbar, usePlaylistTools } from "../components/playlists/PlaylistTools";
 import { buttonRow } from "../components/ui/buttonRow";
+import { noteTone } from "../components/ui/noteTone";
 
 /** How import origins are named on screen. */
 const ORIGIN_NAMES: Record<string, string> = { spotify: "Spotify", youtube: "YouTube" };
@@ -54,6 +55,17 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
   const seedTracks = useMemo(() => entries.map((e) => ({ ...toSourceTrack(e.track), playCount: e.track.playCount })), [entries]);
   // Songs already earlier in the playlist: flagged, and removable in one go.
   const repeats = useMemo(() => duplicateEntries(entries), [entries]);
+  // Phones: removing says so, with Undo (a slip of the finger shouldn't cost a song).
+  const remove = (entry: PlaylistEntry) => {
+    void playlistsStore.removeEntry(entry.entryId).then((removed) => {
+      if (!removed || !platform.isTouch || !playlist) return;
+      toast.show(`Removed from ${playlist.name}`, "info", {
+        label: "Undo",
+        onSelect: () =>
+          void playlistsStore.restoreEntry(id, entry).catch((e) => toast.show(`Couldn't put the song back: ${errorMessage(e)}`, "error")),
+      });
+    });
+  };
   const totalMinutes = Math.round(entries.reduce((sum, e) => sum + (e.track.durationMs ?? 0), 0) / 60_000);
 
   const back = (
@@ -113,7 +125,8 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
           </p>
           {excluded && <p className="mt-1 text-sm text-muted">Excluded from your taste profile: its songs don't shape your recommendations.</p>}
           {repeats.size > 0 && (
-            <p className="mt-1 text-sm text-brass">
+            <p className={`mt-1 text-sm ${noteTone}`}>
+              {platform.isTouch && <AlertIcon size={14} aria-hidden="true" className="mr-1.5 inline-block align-[-2px] text-danger" />}
               {repeats.size === 1 ? "1 song is in here twice" : `${repeats.size} songs repeat an earlier one`} ·{" "}
               <button type="button" onClick={() => setDialog("duplicates")} className="underline hover:text-text">
                 Remove duplicates
@@ -210,7 +223,7 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
               { label: "Play now", onSelect: () => queue.playNow(t) },
               { label: "Play next", onSelect: () => queue.playNext(t) },
               { label: "Add to queue", onSelect: () => queue.addToQueue(t) },
-              { label: "Remove from this playlist", onSelect: () => void playlistsStore.removeEntry(tools.visible[i].item.entryId) },
+              { label: "Remove from this playlist", onSelect: () => remove(tools.visible[i].item) },
             ]}
           />
         </>
@@ -253,7 +266,7 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
           initialValue={playlist.name}
           confirmLabel="Save"
           onClose={() => setDialog(null)}
-          onSubmit={(name) => playlistsStore.rename(id, name)}
+          onSubmit={async (name) => void (await playlistsStore.rename(id, name))}
         />
       )}
       {dialog === "duplicates" && (

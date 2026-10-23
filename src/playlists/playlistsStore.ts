@@ -1,6 +1,7 @@
 import type { SourceTrack } from "../sources";
 import type { PlaylistsApi } from "./playlistsApi";
-import { duplicateEntries, type PlaylistDetail, type PlaylistSummary } from "./types";
+import { toSourceTrack } from "../library/types";
+import { duplicateEntries, type PlaylistDetail, type PlaylistEntry, type PlaylistSummary } from "./types";
 import { errorMessage } from "../lib/errors";
 
 type Status = "idle" | "loading" | "ready" | "error";
@@ -38,15 +39,20 @@ export function createPlaylistsStore(api: PlaylistsApi) {
   const replaceSummary = (summary: PlaylistSummary) =>
     setList({ playlists: state.list.playlists.map((p) => (p.id === summary.id ? summary : p)) });
 
-  /** Applies an optimistic change; if `save` fails, restores the previous state and explains why. */
+  /**
+   * Applies an optimistic change; if `save` fails, restores the previous state and explains why.
+   * Resolves to whether it was saved.
+   */
   async function optimistic(apply: () => void, save: () => Promise<void>, failure: string) {
     const before = state;
     apply();
     try {
       await save();
+      return true;
     } catch (e) {
       state = before;
       set({ notice: `${failure}: ${message(e)}` });
+      return false;
     }
   }
 
@@ -122,7 +128,7 @@ export function createPlaylistsStore(api: PlaylistsApi) {
 
     removeEntry(entryId: number) {
       const open = state.detail.playlist;
-      if (!open) return Promise.resolve();
+      if (!open) return Promise.resolve(false);
       return optimistic(
         () => {
           const entries = open.entries.filter((e) => e.entryId !== entryId).map((e, i) => ({ ...e, position: i }));
@@ -135,6 +141,19 @@ export function createPlaylistsStore(api: PlaylistsApi) {
         () => api.removeEntry(entryId),
         "Couldn't remove the song",
       );
+    },
+
+    /** Puts a removed song back where it was (Undo); throws so the caller can report failure. */
+    async restoreEntry(playlistId: number, entry: PlaylistEntry) {
+      await api.addTrack(playlistId, toSourceTrack(entry.track));
+      await this.loadDetail(playlistId);
+      const added = detailOf(playlistId)?.entries.at(-1);
+      if (added && added.position !== entry.position) await this.moveEntry(added.entryId, entry.position);
+      const open = detailOf(playlistId);
+      if (open) {
+        const { entries, ...summary } = open;
+        replaceSummary({ ...summary, duplicates: duplicateEntries(entries).size });
+      }
     },
 
     /** Moves an entry to `to` (0-based), like the database does: clamped, others shift. */

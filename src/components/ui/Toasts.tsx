@@ -13,6 +13,19 @@ export function Toasts() {
             ${t.tone === "error" ? "bg-danger text-ink" : "bg-text text-ink"}`}
         >
           {t.message}
+          {t.action && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toast.dismiss(t.id);
+                t.action!.onSelect();
+              }}
+              className="-my-2.5 -mr-3 ml-2 min-h-11 px-3 font-semibold underline"
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

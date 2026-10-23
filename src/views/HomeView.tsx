@@ -7,6 +7,7 @@ import { formatRelative } from "../lib/format";
 import { libraryStore, useLibraryState } from "../library/useLibrary";
 import { toSourceTrack } from "../library/types";
 import type { ViewProps } from "../navigation";
+import { platform } from "../platform";
 import { recommendationsStore, useRecommendations } from "../recommendations/store";
 
 const SHELF_SIZE = 12;
@@ -26,9 +27,24 @@ export function HomeView({ onNavigate }: ViewProps) {
   const newReleases = recs ? [...recs.newReleases.fromYourArtists, ...recs.newReleases.singles, ...recs.newReleases.albums].slice(0, SHELF_SIZE) : [];
   const nothingYet = recentTracks.length === 0 && !personal && (recent.status === "ready" || recent.status === "error") && !r.loading && !r.updating;
 
+  // Phones: the top of Home is for music. Refresh sits by "Recommended for you", and the
+  // header only speaks up while updating or after a failure.
+  const refreshLink = (
+    <button
+      type="button"
+      disabled={r.updating}
+      onClick={() => void recommendationsStore.refresh()}
+      className="text-sm text-muted hover:text-text disabled:opacity-50"
+    >
+      Refresh
+    </button>
+  );
+  const quiet = platform.isTouch && !r.updating && !r.error && !!recs?.recommended.length;
+
   return (
     <div className="space-y-10 pb-8">
       <PageHeader title="Home">
+        {!quiet && (
         <div className="flex items-center gap-3 text-xs text-muted" aria-live="polite">
           {r.updating ? (
             <span>Updating recommendations…</span>
@@ -37,15 +53,18 @@ export function HomeView({ onNavigate }: ViewProps) {
           ) : recs ? (
             <span>Recommendations updated {formatRelative(recs.generatedAt)}</span>
           ) : null}
-          <button
-            type="button"
-            disabled={r.updating}
-            onClick={() => void recommendationsStore.refresh()}
-            className="rounded-full bg-raised px-3 py-1.5 text-xs font-medium text-text hover:bg-line disabled:opacity-50"
-          >
-            Refresh
-          </button>
+          {(!platform.isTouch || !recs?.recommended.length) && (
+            <button
+              type="button"
+              disabled={r.updating}
+              onClick={() => void recommendationsStore.refresh()}
+              className="rounded-full bg-raised px-3 py-1.5 text-xs font-medium text-text hover:bg-line disabled:opacity-50"
+            >
+              Refresh
+            </button>
+          )}
         </div>
+        )}
       </PageHeader>
 
       {nothingYet && (
@@ -67,7 +86,12 @@ export function HomeView({ onNavigate }: ViewProps) {
       {r.loading && !recs && <ShelfSkeleton title="Recommended for you" />}
       {recs && (
         <>
-          <TrackShelf title="Recommended for you" subtitle="Mostly artists you love, with a few new ones" tracks={recs.recommended} />
+          <TrackShelf
+            title="Recommended for you"
+            subtitle="Mostly artists you love, with a few new ones"
+            tracks={recs.recommended}
+            action={platform.isTouch ? refreshLink : undefined}
+          />
           {recs.becauseYouListen && (
             <TrackShelf title={`Because you listen to ${recs.becauseYouListen.artist}`} tracks={recs.becauseYouListen.tracks} />
           )}

@@ -3,6 +3,7 @@ import { PlaylistCover } from "../components/playlists/PlaylistCover";
 import { PromptDialog } from "../components/ui/Dialog";
 import { EmptyState } from "../components/ui/EmptyState";
 import { AlertIcon, DownloadIcon, HeartIcon, PlusIcon, SearchIcon } from "../components/ui/icons";
+import { noteTone } from "../components/ui/noteTone";
 import { PageHeader } from "../components/ui/PageHeader";
 import type { ViewProps } from "../navigation";
 import { playlistsStore, usePlaylistsState } from "../playlists/usePlaylists";
@@ -46,10 +47,23 @@ function PlaylistGrid({ onOpen, onOpenFavorites, onImport, onImportYouTube }: Pl
     void playlistsStore.loadList();
   }, []);
 
+  const create = (
+    <button
+      type="button"
+      onClick={() => setCreating(true)}
+      className="inline-flex items-center gap-2 rounded-full bg-brass px-4 py-2 text-sm font-semibold text-brass-ink
+        transition-transform hover:scale-105 active:scale-95"
+    >
+      <PlusIcon size={16} /> Create playlist
+    </button>
+  );
+
   return (
     <>
       <PageHeader title="Playlists">
         <div className={platform.isTouch ? "contents" : "flex flex-wrap gap-2"}>
+        {/* Phones: the row scrolls sideways, so the main action comes first, where it's always seen. */}
+        {platform.isTouch && create}
         <button
           type="button"
           onClick={onImport}
@@ -64,14 +78,7 @@ function PlaylistGrid({ onOpen, onOpenFavorites, onImport, onImportYouTube }: Pl
         >
           <PlusIcon size={16} /> Add YouTube playlist
         </button>
-        <button
-          type="button"
-          onClick={() => setCreating(true)}
-          className="inline-flex items-center gap-2 rounded-full bg-brass px-4 py-2 text-sm font-semibold text-brass-ink
-            transition-transform hover:scale-105 active:scale-95"
-        >
-          <PlusIcon size={16} /> Create playlist
-        </button>
+        {!platform.isTouch && create}
         </div>
       </PageHeader>
 
@@ -143,7 +150,7 @@ function PlaylistGrid({ onOpen, onOpenFavorites, onImport, onImportYouTube }: Pl
                   <p className="mt-3 truncate text-sm font-medium">{p.name}</p>
                   <p className="text-xs text-muted">
                     {p.trackCount} {p.trackCount === 1 ? "song" : "songs"}
-                    {!!p.duplicates && <span className="text-brass">{` · ${p.duplicates} ${p.duplicates === 1 ? "duplicate" : "duplicates"}`}</span>}
+                    {!!p.duplicates && <span className={noteTone}>{` · ${p.duplicates} ${p.duplicates === 1 ? "duplicate" : "duplicates"}`}</span>}
                   </p>
                 </button>
               </li>

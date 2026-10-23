@@ -48,7 +48,8 @@ const optionId = (sourceId: string) => `result-${sourceId}`;
 const ROW =
   "grid grid-cols-[2rem_minmax(0,1fr)_1.75rem_3.5rem_2rem] items-center gap-3 px-3 lg:grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1fr)_1.75rem_3.5rem_2rem]";
 // Phones: title + artist | ♥ | ⋯ (tap a row to play it).
-const TOUCH_ROW = "grid grid-cols-[minmax(0,1fr)_2rem_2rem] items-center gap-2 px-1";
+// Phones: the heart and ⋯ are 44px targets (the row is tall enough already).
+const TOUCH_ROW = "grid grid-cols-[minmax(0,1fr)_2.75rem_2.75rem] items-center gap-0 pl-1";
 const ROW_WITH_EXTRA =
   "grid grid-cols-[2rem_minmax(0,1fr)_7rem_1.75rem_3.5rem_2rem] items-center gap-3 px-3 lg:grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1fr)_7rem_1.75rem_3.5rem_2rem]";
 const ROW_WITH_TWO =
@@ -261,7 +262,7 @@ export function TrackList({
                   <p className={`truncate font-medium ${current ? "text-brass" : ""}`}>{r.title}</p>
                   <p className="truncate text-xs text-muted">
                     {badge?.(r, i) && (
-                      <span className="mr-1.5 rounded bg-brass/15 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-brass">
+                      <span className="mr-1.5 rounded bg-brass/15 px-1.5 py-px text-[11px] font-semibold uppercase tracking-wide text-brass">
                         {badge(r, i)}
                       </span>
                     )}
@@ -293,7 +294,7 @@ export function TrackList({
                   setMenu({ result: r, index: i, key: rowKey, at: { x: box.right - 176, y: box.bottom + 4 } });
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
-                className={`flex justify-center rounded-full p-1 text-muted hover:text-text
+                className={`flex items-center justify-center rounded-full text-muted hover:text-text ${touch ? "h-11 w-11" : "p-1"}
                   ${touch || menu?.key === rowKey ? "visible" : "invisible group-hover:visible"}`}
               >
                 <MoreIcon size={16} />

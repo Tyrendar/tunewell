@@ -6,6 +6,7 @@ import type { Holding } from "../../playlists/types";
 import type { SourceTrack } from "../../sources";
 import { ConfirmDialog, Dialog, PromptDialog } from "../ui/Dialog";
 import { PlusIcon } from "../ui/icons";
+import { noteTone } from "../ui/noteTone";
 import { PlaylistCover } from "./PlaylistCover";
 import { errorMessage } from "../../lib/errors";
 
@@ -102,7 +103,7 @@ export function AddToPlaylistDialog() {
   return (
     <Dialog title={`Add "${track.title}" to…`} onClose={addToPlaylist.close}>
       {holdings && holdings.length > 0 && (
-        <p role="status" className="mb-3 text-sm text-brass">
+        <p role="status" className={`mb-3 text-sm ${noteTone}`}>
           Already in {names(holdings.map((h) => h.name))}.
         </p>
       )}
@@ -137,7 +138,7 @@ export function AddToPlaylistDialog() {
                   <span className="block truncate text-sm font-medium">{p.name}</span>
                   <span className="block text-xs text-muted">
                     {p.trackCount} {p.trackCount === 1 ? "song" : "songs"}
-                    {held && <span className="text-brass">{held.times > 1 ? ` · has it ${held.times} times` : " · has it already"}</span>}
+                    {held && <span className={noteTone}>{held.times > 1 ? ` · has it ${held.times} times` : " · has it already"}</span>}
                   </span>
                 </span>
               </button>

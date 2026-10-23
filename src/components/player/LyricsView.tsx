@@ -12,9 +12,13 @@ import {
   type Lyrics,
   type TranslationState,
 } from "../../player/lyrics";
+import { platform } from "../../platform";
 import { playerActions, usePlayerState } from "../../player/usePlayer";
 import type { SourceTrack } from "../../sources/types";
 import { SelectBox } from "../settings/controls";
+
+/** Lines already sung, faded. Phones fade them less so they still read (4.5:1 contrast). */
+const PAST = platform.isTouch ? "text-muted/85" : "text-muted/70";
 
 /** After the person scrolls the lines themselves, following the playback waits this long. */
 const FOLLOW_PAUSE_MS = 4000;
@@ -162,7 +166,7 @@ function Lines({ lyrics, translated, size }: { lyrics: Lyrics; translated: strin
       {lyrics.lines.map((line, i) => {
         const past = i < current;
         const now = i === current;
-        const style = !lyrics.synced ? "text-text" : now ? "font-semibold text-text" : past ? "text-muted/70" : "text-muted";
+        const style = !lyrics.synced ? "text-text" : now ? "font-semibold text-text" : past ? PAST : "text-muted";
         if (!line.text) return <li key={i} aria-hidden="true" className="h-2" />;
         // The translation goes under its line (in time with it), unless it says the same.
         const second = translated?.[i]?.trim();

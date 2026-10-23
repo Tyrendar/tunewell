@@ -41,8 +41,8 @@ const byId = (id: ViewId) => [...PRIMARY_NAV, ...LIBRARY_NAV, ...FOOTER_NAV].fin
 /** Bottom tabs; everything else is under "More". */
 const TABS: NavItem[] = [byId("home"), byId("search"), byId("library"), byId("playlists")];
 const MORE: NavItem[] = [
+  // Favorites isn't here: it's the first card on Playlists.
   byId("new"),
-  byId("favorites"),
   byId("history"),
   ...(__EQUALIZER__ ? [{ id: "equalizer", label: "Equalizer", icon: EqualizerIcon } as const] : []),
   byId("settings"),
@@ -196,7 +196,7 @@ function MiniPlayer({ onOpen }: { onOpen: () => void }) {
           aria-label="Next"
           disabled={!hasNext}
           onClick={queue.next}
-          className="inline-flex h-10 w-10 items-center justify-center text-text disabled:opacity-35"
+          className="inline-flex h-11 w-11 items-center justify-center text-text disabled:opacity-35"
         >
           <NextIcon size={22} />
         </button>
@@ -219,7 +219,7 @@ function PlayButton({ size }: { size: "small" | "large" }) {
       disabled={!s.track || loading}
       aria-label={loading ? "Loading" : failed ? "Retry" : playing ? "Pause" : "Play"}
       className={`relative inline-flex shrink-0 items-center justify-center rounded-full
-        ${size === "large" ? "h-18 w-18 bg-text text-ink" : "h-10 w-10 text-text"}
+        ${size === "large" ? "h-18 w-18 bg-text text-ink" : "h-11 w-11 text-text"}
         [&:disabled:not([aria-label=Loading])]:opacity-40`}
     >
       {loading ? (
@@ -254,11 +254,11 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
   return (
     <div role="dialog" aria-label="Now playing" className="fixed inset-0 z-40 flex flex-col bg-ink px-6 pb-8 pt-3">
       <div className="flex items-center justify-between">
-        <button type="button" aria-label="Close player" onClick={onClose} className="-ml-2 p-2 text-muted">
+        <button type="button" aria-label="Close player" onClick={onClose} className="-ml-2.5 inline-flex h-11 w-11 shrink-0 items-center justify-center text-muted">
           <ChevronDownIcon size={26} />
         </button>
         <p className="text-xs font-medium uppercase tracking-wider text-muted">Now playing</p>
-        <button type="button" aria-label="Show queue" onClick={onOpenQueue} className="-mr-2 p-2 text-muted">
+        <button type="button" aria-label="Show queue" onClick={onOpenQueue} className="-mr-2.5 inline-flex h-11 w-11 shrink-0 items-center justify-center text-muted">
           <QueueIcon size={22} />
         </button>
       </div>
@@ -307,7 +307,7 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
             </p>
           )}
         </div>
-        {s.track && <FavoriteButton track={s.track} size={24} className="mt-1 shrink-0" />}
+        {s.track && <FavoriteButton track={s.track} size={24} className="-mt-1 shrink-0" />}
         {s.track && (
           <button
             type="button"
@@ -316,7 +316,7 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
               const box = e.currentTarget.getBoundingClientRect();
               setMenuAt({ x: box.right - 200, y: box.top - 8 });
             }}
-            className="-mr-2 mt-1 shrink-0 p-1 text-muted"
+            className="-mr-2.5 -mt-1 inline-flex h-11 w-11 shrink-0 items-center justify-center text-muted"
           >
             <MoreIcon size={24} />
           </button>
@@ -370,21 +370,21 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
           aria-label={q.shuffle ? "Shuffle: on" : "Shuffle: off"}
           aria-pressed={q.shuffle}
           onClick={queue.toggleShuffle}
-          className={`p-2 ${q.shuffle ? "text-brass" : "text-muted"}`}
+          className={`inline-flex h-11 w-11 shrink-0 items-center justify-center ${q.shuffle ? "text-brass" : "text-muted"}`}
         >
           <ShuffleIcon size={22} />
         </button>
-        <button type="button" aria-label="Previous" disabled={!s.track} onClick={queue.previous} className="p-1.5 disabled:opacity-35">
+        <button type="button" aria-label="Previous" disabled={!s.track} onClick={queue.previous} className="inline-flex h-11 w-11 shrink-0 items-center justify-center disabled:opacity-35">
           <PrevIcon size={28} />
         </button>
-        <button type="button" aria-label={`Back ${SKIP_SEC} seconds`} disabled={!canSeek} onClick={() => skipBy(-SKIP_SEC)} className="p-1.5 disabled:opacity-35">
+        <button type="button" aria-label={`Back ${SKIP_SEC} seconds`} disabled={!canSeek} onClick={() => skipBy(-SKIP_SEC)} className="inline-flex h-11 w-11 shrink-0 items-center justify-center disabled:opacity-35">
           <Back10Icon size={28} />
         </button>
         <PlayButton size="large" />
-        <button type="button" aria-label={`Forward ${SKIP_SEC} seconds`} disabled={!canSeek} onClick={() => skipBy(SKIP_SEC)} className="p-1.5 disabled:opacity-35">
+        <button type="button" aria-label={`Forward ${SKIP_SEC} seconds`} disabled={!canSeek} onClick={() => skipBy(SKIP_SEC)} className="inline-flex h-11 w-11 shrink-0 items-center justify-center disabled:opacity-35">
           <Forward10Icon size={28} />
         </button>
-        <button type="button" aria-label="Next" disabled={!hasNext} onClick={queue.next} className="p-1.5 disabled:opacity-35">
+        <button type="button" aria-label="Next" disabled={!hasNext} onClick={queue.next} className="inline-flex h-11 w-11 shrink-0 items-center justify-center disabled:opacity-35">
           <NextIcon size={28} />
         </button>
         <button
@@ -392,10 +392,10 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
           aria-label={repeatLabel}
           aria-pressed={q.repeat !== "off"}
           onClick={queue.cycleRepeat}
-          className={`relative p-2 ${q.repeat !== "off" ? "text-brass" : "text-muted"}`}
+          className={`relative inline-flex h-11 w-11 shrink-0 items-center justify-center ${q.repeat !== "off" ? "text-brass" : "text-muted"}`}
         >
           <RepeatIcon size={22} />
-          {q.repeat === "track" && <span className="absolute right-1 top-1 text-[9px] font-bold leading-none">1</span>}
+          {q.repeat === "track" && <span className="absolute right-0.5 top-1 text-[11px] font-bold leading-none">1</span>}
         </button>
       </div>
     </div>

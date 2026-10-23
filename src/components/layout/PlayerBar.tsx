@@ -31,6 +31,7 @@ import { VideoView } from "../player/VideoView";
 import { lyricsMode, useLyricsMode } from "../../player/lyrics";
 import { LyricsView } from "../player/LyricsView";
 import { Slider } from "../ui/Slider";
+import { plainMessage } from "../../lib/errors";
 import { platform } from "../../platform";
 
 interface PlayerBarProps {
@@ -339,7 +340,10 @@ export function describeError(error: PlayerError): string {
       return platform.isAndroid
         ? "The music service didn't start. Restart Tunewell."
         : "Playback isn't set up. Run npm run setup:python.";
-    default:
-      return error.message;
+    default: {
+      if (!platform.isTouch) return error.message;
+      const plain = plainMessage(error.message, error.code);
+      return plain.charAt(0).toUpperCase() + plain.slice(1);
+    }
   }
 }

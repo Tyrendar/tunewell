@@ -29,6 +29,22 @@
   --color-danger: #b8321f;
 }
 
+/*
+ * Android: text is smaller on a phone and read in more light, so the light theme's brass
+ * goes deeper (5:1 or more on every surface, also as small text on its own tint), and text
+ * fields get an outline that shows (3:1). The desktop app keeps its colors.
+ */
+:root[data-platform="android"][data-theme="light"] {
+  --color-brass: #7d5205;
+  --color-field-line: #958b7c;
+}
+:root[data-platform="android"] {
+  --color-field-line: #6b6383;
+}
+:root[data-platform="android"] :is(input, textarea, select):not(:focus) {
+  border-color: var(--color-field-line);
+}
+
 @layer base {
   html {
     /* Native controls (dropdown lists, scrollbars) follow the theme. */

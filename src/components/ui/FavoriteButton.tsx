@@ -1,5 +1,6 @@
 import { favoriteKey } from "../../favorites/favoritesStore";
 import { favoritesStore, useFavoritesState } from "../../favorites/useFavorites";
+import { platform } from "../../platform";
 import type { SourceTrack } from "../../sources";
 import { HeartIcon } from "./icons";
 
@@ -26,7 +27,8 @@ export function FavoriteButton({ track, size = 16, className = "" }: FavoriteBut
       }}
       onDoubleClick={(e) => e.stopPropagation()}
       data-favorite={on}
-      className={`inline-flex items-center justify-center rounded-full p-1 transition-colors
+      // Phones: a finger-sized (44px) target around the small heart.
+      className={`inline-flex items-center justify-center rounded-full transition-colors ${platform.isTouch ? "h-11 w-11" : "p-1"}
         ${on ? "text-brass" : "text-muted hover:text-text"} ${className}`}
     >
       <HeartIcon size={size} fill={on ? "currentColor" : "none"} />
