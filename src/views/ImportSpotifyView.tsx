@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ImportDestination } from "../components/import/ImportDestination";
 import { TrackArtwork } from "../components/ui/Artwork";
-import { ChevronLeftIcon, DownloadIcon } from "../components/ui/icons";
+import { ChevronLeftIcon, DownloadIcon, PauseIcon, PlayIcon } from "../components/ui/icons";
+import { playerActions, usePlayerState } from "../player/usePlayer";
+import { queue } from "../queue/useQueue";
 import { PageHeader } from "../components/ui/PageHeader";
 import { errorMessage } from "../lib/errors";
 import { formatDurationMs } from "../lib/format";
@@ -219,7 +221,30 @@ function CandidateLabel({ track }: { track: SourceTrack }) {
   );
 }
 
-/** One song to decide: its candidates, Skip, and a search box. */
+/**
+ * Listen before choosing: plays the match in the player (after the current song; the rest of
+ * the queue follows), and pauses it again. The same button resumes it.
+ */
+function Listen({ track }: { track: SourceTrack }) {
+  const s = usePlayerState();
+  const mine = s.track?.source === track.source && s.track?.sourceId === track.sourceId;
+  const playing = mine && s.status === "playing";
+  const loading = mine && (s.status === "loading" || s.buffering);
+  return (
+    <button
+      type="button"
+      aria-label={playing ? `Pause ${track.title}` : `Listen to ${track.title}`}
+      title={playing ? "Pause" : "Listen"}
+      onClick={() => (mine ? void playerActions.togglePlay() : queue.playNow(track))}
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors
+        ${mine ? "bg-brass text-brass-ink" : "bg-raised text-text hover:bg-line"} ${loading ? "animate-pulse" : ""}`}
+    >
+      {playing ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+    </button>
+  );
+}
+
+/** One song to decide: its candidates (each to listen to), Skip, and a search box. */
 function RowCard({ row, index }: { row: ImportRow; index: number }) {
   const [query, setQuery] = useState(searchQuery(row.song));
   const [busy, setBusy] = useState(false);
@@ -237,15 +262,18 @@ function RowCard({ row, index }: { row: ImportRow; index: number }) {
       {row.candidates.length > 0 && (
         <div className="mt-3 space-y-1">
           {row.candidates.map((c) => (
-            <label key={c.track.sourceId} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-raised">
-              <input
-                type="radio"
-                name={name}
-                checked={row.chosen?.sourceId === c.track.sourceId}
-                onChange={() => importSession.choose(index, c.track)}
-              />
-              <CandidateLabel track={c.track} />
-            </label>
+            <div key={c.track.sourceId} className="flex items-center gap-2 rounded-lg pr-2 hover:bg-raised">
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-2 py-1.5">
+                <input
+                  type="radio"
+                  name={name}
+                  checked={row.chosen?.sourceId === c.track.sourceId}
+                  onChange={() => importSession.choose(index, c.track)}
+                />
+                <CandidateLabel track={c.track} />
+              </label>
+              <Listen track={c.track} />
+            </div>
           ))}
         </div>
       )}
@@ -278,6 +306,7 @@ function MatchedRow({ row, index }: { row: ImportRow; index: number }) {
       <Original row={row} />
       <div className="flex min-w-0 items-center gap-3">
         {row.chosen ? <CandidateLabel track={row.chosen} /> : <span className="text-xs text-muted">Skipped</span>}
+        {row.chosen && <Listen track={row.chosen} />}
         {row.reused && <span className="shrink-0 text-xs text-muted">(from last import)</span>}
         <button type="button" className="shrink-0 text-xs text-muted underline hover:text-text" onClick={() => setChanging(true)}>
           Change

@@ -17,6 +17,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       return [];
     }
     if (command === "playlists_previous_import") return null;
+    if (command === "player_prepare") return new Promise(() => {}); // the player starts loading it
     if (command === "playlists_import") return { id: 9, name: (args.import as { name: string }).name, trackCount: 2 };
     return [];
   }),
@@ -68,6 +69,28 @@ describe("Import from Spotify", () => {
       ["kp", "aaaaaaaaaaaaaaaaaaaaaa"],
       ["creep", "bbbbbbbbbbbbbbbbbbbbbb"],
     ]);
+  });
+
+  it("an uncertain match can be listened to before choosing (without choosing it)", async () => {
+    const { ImportSpotifyView } = await import("./ImportSpotifyView");
+    const { importSession } = await import("../import/importSession");
+    importSession.cancel();
+    render(<ImportSpotifyView onNavigate={() => {}} />);
+    const input = screen.getByLabelText("Spotify playlist export (CSV)") as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [new File([CSV], "Road_trip.csv", { type: "text/csv" })] });
+    fireEvent.change(input);
+    const creep = within(await screen.findByRole("group", { name: "Creep" }, { timeout: 3000 }));
+
+    calls.length = 0;
+    fireEvent.click(creep.getByRole("button", { name: "Listen to Creep" })); // TLC's, the second guess
+    await waitFor(() => {
+      const prepared = calls.filter((c) => c.command === "player_prepare").map((c) => (c.args.track as { sourceId: string }).sourceId);
+      expect(prepared).toEqual(["creep-tlc"]);
+    });
+    // Listening isn't choosing: the best guess stays picked.
+    const radios = creep.getAllByRole("radio") as HTMLInputElement[];
+    expect([radios[0].checked, radios[1].checked]).toEqual([true, false]);
+    importSession.cancel();
   });
 
   it("a file that can't be read says so, and the same file can be chosen again", async () => {
