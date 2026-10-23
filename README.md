@@ -24,8 +24,11 @@ YouTube interfaces and isn't distributed.
   shown first under *New releases* (artists and channels in separate lists), with a badge until
   you've seen them.
 - **Home:** recently played, plus recommendations built locally from your listening (plays,
-  completion, skips, favorites, playlist additions): recommended for you, discover, rediscover,
-  new releases and trending. **Exclude from taste profile** (a song's or playlist's menu) leaves
+  completion, skips, favorites, every song in your playlists, imported ones too, and the artists
+  you follow): recommended for you, discover, rediscover, new releases and trending. Picks come
+  from your artists, their similar artists (named by more of yours first) and radios of songs
+  you love (a different few each time, at most two per artist); a song suggested by several of
+  them ranks higher. Charts and trending songs stay in their own section. **Exclude from taste profile** (a song's or playlist's menu) leaves
   it out: its listening doesn't count and nothing like it is recommended (Settings >
   Recommendations lists what's left out, to take it back in).
 - **Library:** recently played, recently added and most played; **History** of every listen.

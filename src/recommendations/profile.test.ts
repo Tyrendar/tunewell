@@ -8,6 +8,30 @@ const sig = (id: string, artist: string, patch: Partial<TrackSignals> = {}): Tra
   favorite: false, playlistAdds: 0, importedAdds: 0, ...patch,
 });
 
+describe("playlists and followed artists", () => {
+  it("songs in your playlists count, imported ones too (nearly as much as added by hand)", () => {
+    const none = trackScore(sig("a", "X"));
+    const imported = trackScore(sig("a", "X", { importedAdds: 1 }));
+    const byHand = trackScore(sig("a", "X", { playlistAdds: 1 }));
+    expect(imported - none).toBeGreaterThanOrEqual(1);
+    expect(byHand).toBeGreaterThan(imported);
+    // A song kept in three playlists counts more than in one.
+    expect(trackScore(sig("a", "X", { importedAdds: 3 }))).toBeGreaterThan(imported);
+  });
+
+  it("artists you follow count, even with nothing of theirs played yet", () => {
+    const p = buildProfile([sig("a", "Played", { plays: 2, totalPlays: 2 })], { followed: ["Followed Only", "played"] });
+    expect(p.artists.map((a) => a.name)).toEqual(["Played", "Followed Only"]);
+    expect(p.artists[0].followed).toBe(true); // matched case-insensitively
+    expect(p.artists[1].score).toBeGreaterThan(0);
+  });
+
+  it("an artist you follow is never treated as disliked", () => {
+    const p = buildProfile([sig("a", "Skipped", { skips: 5 })], { followed: ["Skipped"] });
+    expect(p.dislikedArtists.has("skipped")).toBe(false);
+  });
+});
+
 describe("left out of the taste profile", () => {
   it("excluded songs don't count; their artists are kept out unless liked elsewhere", () => {
     const p = buildProfile([

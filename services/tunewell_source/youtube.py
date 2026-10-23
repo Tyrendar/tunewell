@@ -263,14 +263,47 @@ class YouTubeMusicSource:
                     return raw
                 cause = ValueError("an artist page without a name")
             except KeyError as e:
-                if e.args and e.args[0] == "musicImmersiveHeaderRenderer":  # a channel's page, not an artist's
-                    raise NotFound("this channel isn't a music artist") from e
+                if e.args and e.args[0] == "musicImmersiveHeaderRenderer":
+                    # ytmusicapi knows one artist header; YouTube also sends others (by region,
+                    # or trying out new layouts), and channels that aren't artists have their own.
+                    return self._artist_any_header(artist_id)
                 cause = e
             except SourceError:
                 raise
             except Exception as e:
                 cause = e
         raise (_translated(cause) or SourceError("unexpected response from YouTube Music")) from cause
+
+    def _artist_any_header(self, artist_id: str) -> dict[str, Any]:
+        """An artist page whose header ytmusicapi doesn't read: the name and picture from
+        whatever header it has, the sections (songs, albums, singles, similar artists) the way
+        ytmusicapi reads them. No music on it: a channel that isn't a music artist."""
+        from ytmusicapi.navigation import MUSIC_SHELF, NAVIGATION_BROWSE_ID, SECTION_LIST, SINGLE_COLUMN_TAB, TAB_CONTENT, TITLE, TWO_COLUMN_RENDERER, nav
+        from ytmusicapi.parsers.playlists import parse_playlist_items
+
+        response = _call(lambda: self.client._send_request("browse", {"browseId": artist_id}))
+        try:
+            results = nav(response, SINGLE_COLUMN_TAB + SECTION_LIST, True)
+            if results is None:
+                results = nav(response, [*TWO_COLUMN_RENDERER, *TAB_CONTENT, *SECTION_LIST], True) or []
+            header = next(iter((response.get("header") or {}).values()), {})
+            raw: dict[str, Any] = {
+                "name": _header_title(header), "channelId": artist_id, "description": None,
+                "thumbnails": _first_list(header, "thumbnails"), "songs": {"browseId": None},
+            }
+            if results and "musicShelfRenderer" in results[0]:
+                shelf = nav(results[0], MUSIC_SHELF)
+                raw["songs"]["browseId"] = nav(shelf, TITLE + NAVIGATION_BROWSE_ID, True)
+                raw["songs"]["results"] = parse_playlist_items(shelf.get("contents") or [])
+            raw.update(self.client.parser.parse_channel_contents(results))
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as e:
+            print(f"youtube: artist {artist_id}: unknown page layout: {e!r}", file=sys.stderr)
+            raise SourceError("unexpected response from YouTube Music") from e
+        has_music = any((raw.get(k) or {}).get("results") for k in ("songs", "albums", "singles"))
+        if not has_music or not _text(raw["name"]):
+            raise NotFound("this channel isn't a music artist")
+        print(f"youtube: artist {artist_id}: read a {next(iter(response.get('header') or {}), 'missing')} header", file=sys.stderr)
+        return raw
 
     def similar_tracks(self, source_id: str) -> list[dict[str, Any]]:
         """Songs like this one (YouTube Music's song radio), without the song itself."""
@@ -429,6 +462,46 @@ def _translated(e: Exception) -> SourceError | None:
         # The response wasn't what ytmusicapi expected: a proxy/captive-portal page,
         # or YouTube changed its format (update ytmusicapi).
         return SourceError("unexpected response from YouTube Music")
+    return None
+
+
+def _header_title(header: Any) -> str:
+    """A page header's title, whichever of YouTube's header layouts it is."""
+    if not isinstance(header, dict):
+        return ""
+    for key in ("title", "pageTitle"):
+        title = header.get(key)
+        if isinstance(title, str):
+            return title
+        if isinstance(title, dict):
+            runs = title.get("runs")
+            if isinstance(runs, list) and runs and isinstance(runs[0], dict):
+                return "".join(r.get("text", "") for r in runs if isinstance(r, dict))
+            for k in ("simpleText", "content"):
+                if isinstance(title.get(k), str):
+                    return title[k]
+    for value in header.values():  # a header wrapped in another (pageHeaderRenderer -> content -> ...)
+        if isinstance(value, dict):
+            found = _header_title(value)
+            if found:
+                return found
+    return ""
+
+
+def _first_list(value: Any, key: str) -> list[Any] | None:
+    """The first list under `key` anywhere inside `value`."""
+    if isinstance(value, dict):
+        if isinstance(value.get(key), list):
+            return value[key]
+        for v in value.values():
+            found = _first_list(v, key)
+            if found is not None:
+                return found
+    elif isinstance(value, list):
+        for v in value:
+            found = _first_list(v, key)
+            if found is not None:
+                return found
     return None
 
 

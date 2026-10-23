@@ -17,10 +17,15 @@ export const SIZES = { recommended: 20, section: 12, releases: 20 };
 /** Share of "Recommended for you" from each pool (about 70 / 20 / 10). */
 export const MIX: Record<Pool, number> = { familiar: 14, adjacent: 4, explore: 2 };
 export const LIMITS = {
-  topArtists: 6,
-  similarArtists: 3,
+  topArtists: 8,
+  similarArtists: 4,
   exploreArtists: 3,
-  seeds: 3,
+  /** Songs whose "songs like this" radio is asked for: the latest played, and loved ones. */
+  seeds: 6,
+  /** Loved songs are picked among this many of the best (varying day to day, never random ones). */
+  seedPool: 20,
+  /** At most this many seeds by one artist, so one artist doesn't decide everything. */
+  seedsPerArtist: 2,
   perArtist: 2,
   /** Songs played this much aren't recommended (you already know them). */
   heavyRecentPlays: 3,
@@ -40,7 +45,11 @@ export interface ReleaseItem extends Release {
   artist: string;
 }
 
+/** Raised when the way recommendations are made changes: saved older sets are made again. */
+export const RECOMMENDATIONS_VERSION = 2;
+
 export interface Recommendations {
+  version?: number;
   generatedAt: number;
   recommended: SourceTrack[];
   becauseYouListen: { artist: string; tracks: SourceTrack[] } | null;
@@ -61,7 +70,22 @@ interface Candidate {
   /** Where it came from (for "Because you listen to X" / "More like Y"); a song can come from several. */
   viaArtists: Set<string>;
   viaSeeds: Set<string>;
+  /** Lists it was found in (radios of your songs, your artists' pages): more lists, a surer pick. */
+  support: number;
+  /** 0..1: how near the top of a "songs like this" radio it came (the radio's closest matches first). */
+  closeness: number;
 }
+
+/** What makes a pick good, on top of the artist's affinity. */
+export const RANK = {
+  /** Each further list that suggests the song (at most 4 counted). */
+  support: 0.15,
+  maxSupport: 4,
+  /** Near the top of a radio of one of your songs. */
+  closeness: 0.25,
+  /** A little variety between rebuilds; small next to the reasons above. */
+  jitter: 0.05,
+};
 
 const mainArtist = (t: SourceTrack) => artistKey(t.artistRefs?.[0]?.name ?? artistsOf(t.artist)[0] ?? "");
 
@@ -86,7 +110,7 @@ export async function recommend(
 
   // 1. The person's artists, songs like their favourites, and what's new.
   const recent = mostRecent(profile);
-  const seeds = pickSeeds(profile, recent);
+  const seeds = pickSeeds(profile, recent, random);
   const [pages, radios, feed] = await Promise.all([
     Promise.all(topArtists.map((a) => settled(source.artist({ name: a.name, id: null })))),
     Promise.all(seeds.map((s) => settled(source.similar(s)))),
@@ -97,40 +121,58 @@ export async function recommend(
     throw new Error("Couldn't reach the music source for recommendations.");
   }
 
-  // 2. Similar artists (adjacent), and their similar artists (exploration).
-  const similar = rankSimilar(okPages, known);
+  // 2. Similar artists (adjacent), and their similar artists (exploration). An artist named
+  //    by several of yours, or by the ones you like most, comes first.
+  const weightOf = (p: ArtistPage) => (profile.artists.find((a) => artistKey(a.name) === artistKey(p.name))?.score ?? 0) / maxArtistScore;
+  const similar = rankSimilar(okPages, known, weightOf);
   const adjacentPages = (await Promise.all(similar.slice(0, LIMITS.similarArtists).map((a) => settled(source.artist({ name: a.name, id: a.id })))))
     .filter((p): p is ArtistPage => p !== null);
   const firstDegree = new Set(similar.map((a) => artistKey(a.name)));
-  const secondDegree = rankSimilar(adjacentPages, new Set([...known, ...firstDegree]));
+  const secondDegree = rankSimilar(adjacentPages, new Set([...known, ...firstDegree]), () => 0.5);
   const explorePages = (await Promise.all(secondDegree.slice(0, LIMITS.exploreArtists).map((a) => settled(source.artist({ name: a.name, id: a.id })))))
     .filter((p): p is ArtistPage => p !== null);
 
   // 3. Candidates, classified by how familiar their main artist is.
   const poolOf = (t: SourceTrack): Pool => (known.has(mainArtist(t)) ? "familiar" : firstDegree.has(mainArtist(t)) ? "adjacent" : "explore");
+  const similarStrength = new Map(similar.map((a) => [artistKey(a.name), a.weight / Math.max(1e-9, similar[0]?.weight ?? 1)]));
   const affinityOf = (t: SourceTrack): number => {
     const a = profile.artists.find((x) => artistKey(x.name) === mainArtist(t));
     if (a) return Math.min(1, a.score / maxArtistScore);
-    return firstDegree.has(mainArtist(t)) ? 0.45 : 0.25;
+    // A similar artist: closer the more (and the more liked) of your artists name them.
+    if (firstDegree.has(mainArtist(t))) return 0.3 + 0.25 * (similarStrength.get(mainArtist(t)) ?? 0);
+    return 0.2;
   };
+  // Only songs with a reason to be here: your artists, their similar artists, and songs like
+  // yours. (Charts and trending songs have their own section; mixed in, they felt random.)
   const candidates = new Map<string, Candidate>();
-  const add = (track: SourceTrack, via: { viaArtist?: string; viaSeed?: string } = {}) => {
+  const add = (track: SourceTrack, via: { viaArtist?: string; viaSeed?: string; closeness?: number } = {}) => {
     const key = trackKey(track);
-    const c = candidates.get(key) ?? { track, key, pool: poolOf(track), affinity: affinityOf(track), viaArtists: new Set(), viaSeeds: new Set() };
+    const c = candidates.get(key) ?? {
+      track, key, pool: poolOf(track), affinity: affinityOf(track), viaArtists: new Set(), viaSeeds: new Set(), support: 0, closeness: 0,
+    };
     if (via.viaArtist) c.viaArtists.add(via.viaArtist);
     if (via.viaSeed) c.viaSeeds.add(via.viaSeed);
+    c.support++;
+    c.closeness = Math.max(c.closeness, via.closeness ?? 0);
     candidates.set(key, c);
   };
   okPages.forEach((p) => p.popular.slice(0, 10).forEach((t) => add(t)));
-  radios.forEach((tracks, i) => (tracks ?? []).forEach((t) => add(t, { viaSeed: trackKey(seeds[i]) })));
+  radios.forEach((tracks, i) =>
+    (tracks ?? []).forEach((t, at, all) => add(t, { viaSeed: trackKey(seeds[i]), closeness: 1 - at / Math.max(1, all.length) })),
+  );
   adjacentPages.forEach((p) => p.popular.slice(0, 5).forEach((t) => add(t, { viaArtist: viaArtistOf(p, okPages) })));
   explorePages.forEach((p) => p.popular.slice(0, 3).forEach((t) => add(t)));
-  [...(feed?.trending ?? []), ...(feed?.topSongs ?? [])].forEach((t) => add(t));
 
   // 4. Ranking: taste, novelty, nothing disliked, nothing over-familiar, no endless repeats.
   const shown = pruneShown(previouslyShown, now);
   const usable = [...candidates.values()].filter((c) => allowed(c, profile, shown));
-  const scoreOf = (c: Candidate) => c.affinity + novelty(c, profile) - repeatPenalty(c.key, profile, shown, now) + random() * 0.1;
+  const scoreOf = (c: Candidate) =>
+    c.affinity +
+    RANK.support * Math.min(c.support - 1, RANK.maxSupport) +
+    RANK.closeness * c.closeness +
+    novelty(c, profile) -
+    repeatPenalty(c.key, profile, shown, now) +
+    random() * RANK.jitter;
   const ranked = usable.map((c) => ({ c, score: scoreOf(c) })).sort((a, b) => b.score - a.score).map((x) => x.c);
 
   // 5. Sections. A song appears in one section at most; the narrow sections are filled first
@@ -146,6 +188,7 @@ export async function recommend(
   const rediscover = rediscoverTracks(profile, shown, now);
 
   const result: Recommendations = {
+    version: RECOMMENDATIONS_VERSION,
     generatedAt: now,
     recommended: recommended.map((c) => c.track),
     becauseYouListen: because && because.tracks.length > 0 ? because : null,
@@ -178,12 +221,30 @@ function take(list: Candidate[], n: number, used: Set<string>, perArtistCount = 
   return out;
 }
 
-/** Seeds for "songs like this": the most recently played song and the two favourite songs. */
-function pickSeeds(profile: TasteProfile, recent: SourceTrack | undefined): SourceTrack[] {
-  const seeds = profile.tracks.filter((t) => t.score > 0).slice(0, LIMITS.seeds - 1).map((t) => asSourceTrack(t.signals.track));
-  const all = recent ? [recent, ...seeds] : seeds;
-  const seen = new Set<string>();
-  return all.filter((t) => !seen.has(trackKey(t)) && seen.add(trackKey(t))).slice(0, LIMITS.seeds).map(asSourceTrack);
+/**
+ * Seeds for "songs like this": the most recently played song, then loved songs picked among
+ * the best few (the better loved, the likelier), at most two per artist, so the picks change
+ * from one set to the next while always starting from songs you love.
+ */
+function pickSeeds(profile: TasteProfile, recent: SourceTrack | undefined, random: () => number): SourceTrack[] {
+  const pool = profile.tracks.filter((t) => t.score > 0).slice(0, LIMITS.seedPool);
+  const seeds: SourceTrack[] = recent ? [recent] : [];
+  const perArtist = new Map<string, number>();
+  const count = (t: SourceTrack) => perArtist.set(mainArtist(t), (perArtist.get(mainArtist(t)) ?? 0) + 1);
+  if (recent) count(recent);
+  const left = pool.filter((t) => !recent || t.key !== trackKey(recent));
+  while (seeds.length < LIMITS.seeds && left.length > 0) {
+    const open = left.filter((t) => (perArtist.get(mainArtist(asSourceTrack(t.signals.track))) ?? 0) < LIMITS.seedsPerArtist);
+    if (open.length === 0) break;
+    const total = open.reduce((sum, t) => sum + t.score, 0);
+    let roll = random() * total;
+    const pick = open.find((t) => (roll -= t.score) <= 0) ?? open[open.length - 1];
+    left.splice(left.indexOf(pick), 1);
+    const track = asSourceTrack(pick.signals.track);
+    seeds.push(track);
+    count(track);
+  }
+  return seeds;
 }
 
 /** The most recently played (counted) song, as a playable track. */
@@ -204,19 +265,23 @@ function asSourceTrack(t: TasteProfile["tracks"][number]["signals"]["track"] | S
   return t;
 }
 
-/** Similar artists named by the given pages, most often named first, excluding `exclude`. */
-function rankSimilar(pages: ArtistPage[], exclude: Set<string>) {
-  const counts = new Map<string, { id: string; name: string; count: number }>();
+/**
+ * Similar artists named by the given pages, excluding `exclude`: named by more of them, and
+ * by better-liked ones (`weightOf`, 0..1), first. Each mention counts at least a little.
+ */
+function rankSimilar(pages: ArtistPage[], exclude: Set<string>, weightOf: (page: ArtistPage) => number) {
+  const counts = new Map<string, { id: string; name: string; count: number; weight: number }>();
   for (const p of pages) {
     for (const r of p.related) {
       const k = artistKey(r.name);
       if (exclude.has(k)) continue;
-      const entry = counts.get(k) ?? { id: r.id, name: r.name, count: 0 };
+      const entry = counts.get(k) ?? { id: r.id, name: r.name, count: 0, weight: 0 };
       entry.count++;
+      entry.weight += 0.5 + weightOf(p);
       counts.set(k, entry);
     }
   }
-  return [...counts.values()].sort((a, b) => b.count - a.count);
+  return [...counts.values()].sort((a, b) => b.weight - a.weight);
 }
 
 /** Which of the person's artists lists this artist as similar. */

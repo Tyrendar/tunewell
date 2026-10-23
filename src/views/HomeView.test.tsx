@@ -7,6 +7,7 @@ const song = (id: string, artist: string) => ({
   artistRefs: [{ name: artist, id: null }],
 });
 const SAVED = {
+  version: 2,
   generatedAt: Date.now() - 60_000,
   recommended: [song("r1", "Radiohead"), song("r2", "Portishead")],
   becauseYouListen: { artist: "Radiohead", tracks: [song("b1", "Thom Yorke")] },

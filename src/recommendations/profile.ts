@@ -35,10 +35,16 @@ export const WEIGHTS = {
   /** Recent listening (last 30 days) on top of all-time. */
   recent: 0.4,
   favorite: 2.5,
-  /** Adding a song to a playlist by hand is a deliberate choice; importing a playlist less so. */
+  /**
+   * Every song in your playlists says something about your taste (left-out playlists aren't
+   * counted): added by hand a little more than imported, but an imported playlist is still
+   * music you chose to keep.
+   */
   playlistAdd: 1.5,
-  importedAdd: 0.3,
-  maxCountedAdds: 2,
+  importedAdd: 1,
+  maxCountedAdds: 3,
+  /** Following an artist: as much as a few loved songs of theirs. */
+  followArtist: 5,
   /** Each skip (started, abandoned before it counted) counts against the song. */
   skip: 1.2,
   maxCountedSkips: 5,
@@ -54,6 +60,8 @@ export interface ScoredTrack {
 
 export interface ArtistTaste {
   name: string;
+  /** Followed (New releases). */
+  followed?: boolean;
   /** Sum of positive song scores (featured artists partly). */
   score: number;
   /** How much the artist's songs were skipped. */
@@ -99,7 +107,8 @@ export function artistsOf(artistLine: string | null): string[] {
   return (artistLine ?? "").split(", ").map((a) => a.trim()).filter(Boolean);
 }
 
-export function buildProfile(all: TrackSignals[]): TasteProfile {
+/** `followed`: the names of the artists you follow (they count toward your taste too). */
+export function buildProfile(all: TrackSignals[], options: { followed?: string[] } = {}): TasteProfile {
   // Excluded songs shape nothing: they're left out before anything is counted.
   const signals = all.filter((s) => !s.excluded);
   const excluded = all.filter((s) => s.excluded);
@@ -114,13 +123,19 @@ export function buildProfile(all: TrackSignals[]): TasteProfile {
       artists.set(artistKey(name), a);
     });
   }
+  for (const name of options.followed ?? []) {
+    const a = artists.get(artistKey(name)) ?? { name, score: 0, skipped: 0 };
+    a.score += WEIGHTS.followArtist;
+    a.followed = true;
+    artists.set(artistKey(name), a);
+  }
   const known = [...artists.values()];
   const liked = known.filter((a) => a.score > a.skipped);
   const likedKeys = new Set(liked.map((a) => artistKey(a.name)));
   return {
     tracks: tracks.sort((a, b) => b.score - a.score),
     artists: liked.sort((a, b) => b.score - a.score),
-    dislikedArtists: new Set(known.filter((a) => a.skipped > 0 && a.skipped >= a.score).map((a) => artistKey(a.name))),
+    dislikedArtists: new Set(known.filter((a) => !a.followed && a.skipped > 0 && a.skipped >= a.score).map((a) => artistKey(a.name))),
     dislikedTracks: new Set(tracks.filter((t) => t.signals.skips > t.signals.totalPlays).map((t) => t.key)),
     excludedTracks: new Set(excluded.map((s) => trackKey(s.track))),
     // An artist the person also likes elsewhere stays: only the excluded songs themselves go.

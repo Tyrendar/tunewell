@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
 import { artistApi } from "../artists/artistStore";
+import { followStore } from "../artists/followStore";
 import { errorMessage } from "../lib/errors";
 import { toSourceError } from "../sources/tauriSource";
 import type { DiscoverFeed, SourceTrack } from "../sources/types";
-import { recommend, type RecSource, type Recommendations } from "./engine";
+import { recommend, RECOMMENDATIONS_VERSION, type RecSource, type Recommendations } from "./engine";
 import { buildProfile, type TrackSignals } from "./profile";
 
 /** Recommendations are rebuilt in the background when older than this. */
@@ -14,6 +15,8 @@ export interface RecommendationsDeps {
   loadSaved(): Promise<unknown>;
   save(recs: Recommendations): Promise<void>;
   signals(): Promise<TrackSignals[]>;
+  /** Names of the artists you follow (they count toward your taste). */
+  followed?(): Promise<string[]>;
   source: RecSource;
   now?: () => number;
 }
@@ -53,7 +56,8 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
     }
     set({ updating: true, error: null });
     try {
-      const profile = buildProfile(await deps.signals());
+      const [signals, followed] = await Promise.all([deps.signals(), deps.followed?.().catch(() => []) ?? []]);
+      const profile = buildProfile(signals, { followed });
       const recs = await recommend(profile, deps.source, state.recs?.shown ?? {}, now());
       set({ recs });
       await deps.save(recs).catch((e) => console.warn("Couldn't save recommendations:", e));
@@ -79,7 +83,8 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
       // Unreadable: rebuilt below.
     }
     set({ recs: saved, loading: !saved });
-    if (!saved || now() - saved.generatedAt > REFRESH_AFTER_MS) await refresh();
+    // Old, or made the way recommendations used to be made: a new set (the old one shows meanwhile).
+    if (!saved || now() - saved.generatedAt > REFRESH_AFTER_MS || saved.version !== RECOMMENDATIONS_VERSION) await refresh();
   }
 
   return {
@@ -131,6 +136,10 @@ export const recommendationsStore = createRecommendationsStore({
   loadSaved: () => invoke("state_get", { key: "recommendations" }),
   save: (recs) => invoke("state_set", { key: "recommendations", value: recs }),
   signals: () => invoke<TrackSignals[]>("recommendation_signals"),
+  followed: async () => {
+    await followStore.load();
+    return followStore.getState().artists.map((a) => a.name);
+  },
   source: tauriRecSource,
 });
 

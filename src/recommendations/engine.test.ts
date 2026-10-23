@@ -39,7 +39,7 @@ function world(options: { failArtists?: string[]; offline?: boolean } = {}) {
       const name = ref.id ? BY_ID[ref.id] : ref.name;
       calls.push(`artist ${name}`);
       if (options.offline || options.failArtists?.includes(name)) throw new Error("network");
-      return { id: ref.id ?? name, name, description: null, artworkUrl: null, appearsOn: [], ...PAGES[name] };
+      return { id: ref.id ?? name, name, description: null, artworkUrl: null, appearsOn: [], ...(PAGES[name] ?? { popular: [], related: [], albums: [], singles: [] }) };
     },
     async similar(t) {
       calls.push(`similar ${t.sourceId}`);
@@ -127,6 +127,52 @@ describe("recommendations", () => {
     expect(all.some((t) => t.sourceId === "rh1")).toBe(false);
     expect(recs.newReleases.trending.some((t) => t.artist === "Annoying Band")).toBe(false);
     expect(recs.newReleases.singles.some((r) => r.artist === "Annoying Band")).toBe(false);
+  });
+
+  it("picks have a reason: no chart or trending songs among them (those have their own section)", async () => {
+    const recs = await recommend(PROFILE, world().source, {}, NOW, fixed);
+    const personal = [...recs.recommended, ...(recs.moreLikeThis?.tracks ?? []), ...recs.discover, ...(recs.becauseYouListen?.tracks ?? [])];
+    expect(personal.map((t) => t.sourceId)).not.toContain("tr1");
+    expect(personal.map((t) => t.sourceId)).not.toContain("top1");
+    expect(recs.newReleases.trending.map((t) => t.sourceId)).toContain("tr1");
+  });
+
+  it("a song suggested by several of your songs ranks above one suggested once", async () => {
+    // Radios differ per seed: "shared" is on every one, "once" only on the first.
+    const { source } = world();
+    let n = 0;
+    source.similar = async () => (n++ === 0 ? [song("once1", "Radiohead"), song("shared1", "Radiohead")] : [song("shared1", "Radiohead")]);
+    const recs = await recommend(PROFILE, source, {}, NOW, fixed);
+    // The first section filled from these radios ("More like this") takes the surer pick first.
+    const order = [...(recs.moreLikeThis?.tracks ?? []), ...recs.recommended].map((t) => t.sourceId);
+    expect(order).toContain("shared1");
+    expect(order.indexOf("shared1")).toBeLessThan(order.includes("once1") ? order.indexOf("once1") : Infinity);
+  });
+
+  it("seeds: the latest song, then loved songs, at most two per artist; they change between sets", async () => {
+    const loved = buildProfile([
+      ...["a1", "a2", "a3", "a4"].map((id) => sig(song(id, "Same Artist"), { plays: 10, totalPlays: 10, favorite: true })),
+      ...["b1", "c1", "d1", "e1", "f1", "g1", "h1"].map((id, i) => sig(song(id, `Artist ${i}`), { plays: 3, totalPlays: 3 })),
+    ]);
+    const seedsOf = async (r: number) => {
+      const { source, calls } = world();
+      let i = 0;
+      await recommend(loved, source, {}, NOW, () => [r, 0.9, 0.1, 0.5, 0.3, 0.7][i++ % 6]);
+      return calls.filter((c) => c.startsWith("similar ")).map((c) => c.slice(8));
+    };
+    const first = await seedsOf(0.05);
+    expect(first).toHaveLength(6);
+    expect(first.filter((id) => id.startsWith("a")).length).toBeLessThanOrEqual(2);
+    expect(first.every((id) => loved.byKey.has(`youtube:${id}`))).toBe(true); // always songs you love
+    expect(await seedsOf(0.95)).not.toEqual(first);
+  });
+
+  it("artists you follow lead the recommendations even before you've played them", async () => {
+    const profile = buildProfile(PROFILE.tracks.map((t) => t.signals), { followed: ["Massive Attack"] });
+    const { source, calls } = world();
+    const recs = await recommend(profile, source, {}, NOW, fixed);
+    expect(calls).toContain("artist Massive Attack");
+    expect(recs.recommended.some((t) => t.artist === "Massive Attack")).toBe(true);
   });
 
   it("excluded songs shape nothing: not seeds, not recommended, and their artists not either", async () => {

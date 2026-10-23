@@ -178,9 +178,37 @@ class ArtistTests(unittest.TestCase):
         client.get_artist = get_artist
         return client
 
-    def test_a_channel_that_isnt_a_music_artist_is_not_found(self):
-        # What ytmusicapi does with a podcast's or video essayist's channel.
+    def other_header(self, header, sections):
+        """A client whose artist page has a header ytmusicapi doesn't read (it raises), and
+        whose page, read directly, has that header and these sections."""
         client = self.flaky(KeyError("musicImmersiveHeaderRenderer"))
+
+        class Parser:
+            def parse_channel_contents(self, results):
+                return sections
+
+        client.parser = Parser()
+        client._send_request = lambda endpoint, body: {
+            "header": header,
+            "contents": {"singleColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {"contents": [{}]}}}}]}},
+        }
+        return client
+
+    def test_an_artist_page_with_a_header_ytmusicapi_doesnt_know_is_still_an_artist_page(self):
+        header = {"musicVisualHeaderRenderer": {
+            "title": {"runs": [{"text": "Radiohead"}]},
+            "foregroundThumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://lh3.example/rh=w540-h225", "width": 540, "height": 225}]}}},
+        }}
+        sections = {"albums": ARTIST_PAGE["albums"], "singles": ARTIST_PAGE["singles"], "related": ARTIST_PAGE["related"]}
+        page = YouTubeMusicSource(self.other_header(header, sections)).get_artist(RADIOHEAD)
+        self.assertEqual((page["name"], page["artworkUrl"]), ("Radiohead", "https://lh3.example/rh=w540-h225"))
+        self.assertEqual([a["title"] for a in page["albums"]], ["OK Computer"])
+        self.assertEqual([r["name"] for r in page["related"]], ["Thom Yorke"])
+
+    def test_a_channel_that_isnt_a_music_artist_is_not_found(self):
+        # A podcast's or video essayist's channel: no songs, albums or singles on its page.
+        header = {"musicHeaderRenderer": {"title": {"runs": [{"text": "Kurzgesagt"}]}}}
+        client = self.other_header(header, {"videos": {"results": [{"videoId": "x"}]}})
         with self.assertRaisesRegex(NotFound, "isn't a music artist"):
             YouTubeMusicSource(client).get_artist(RADIOHEAD)
         self.assertEqual([c for c in client.calls if c[0] == "get_artist"], [("get_artist", RADIOHEAD)], "not asked again")

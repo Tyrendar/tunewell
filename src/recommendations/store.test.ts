@@ -3,8 +3,8 @@ import type { Recommendations } from "./engine";
 import { createRecommendationsStore, REFRESH_AFTER_MS, type RecommendationsDeps } from "./store";
 
 const empty = { newReleases: [], trending: [], topSongs: [] };
-const saved = (generatedAt: number) => ({
-  generatedAt, recommended: [], becauseYouListen: null, moreLikeThis: null, discover: [], rediscover: [],
+const saved = (generatedAt: number, version = 2) => ({
+  version, generatedAt, recommended: [], becauseYouListen: null, moreLikeThis: null, discover: [], rediscover: [],
   newReleases: { fromYourArtists: [], albums: [], singles: [], trending: [] }, shown: { "youtube:x": [1] },
 }) as Recommendations;
 
@@ -42,6 +42,14 @@ describe("recommendations store", () => {
     const none = deps(null, 5);
     await createRecommendationsStore(none.d).load();
     expect(none.calls).toEqual(["signals", "save"]);
+  });
+
+  it("a fresh set made the old way is shown, then made again", async () => {
+    const before = deps(saved(1000, 1), 2000);
+    const store = createRecommendationsStore(before.d);
+    await store.load();
+    expect(before.calls).toEqual(["signals", "save"]);
+    expect(store.getState().recs?.version).toBe(2);
   });
 
   it("what was shown before carries into the next set (so songs aren't endlessly repeated)", async () => {
