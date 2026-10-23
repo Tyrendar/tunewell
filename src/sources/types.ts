@@ -133,9 +133,21 @@ export interface ChannelSummary {
 /** One upload of a channel: playable, with when it was published (approximate, if known). */
 export type ChannelUpload = SourceTrack & { publishedAt: number | null };
 
-/** A channel with its latest uploads, newest first. */
+/** In which order a channel's uploads are listed. */
+export type ChannelSort = "newest" | "oldest" | "popular";
+
+/** A channel with the first page of its uploads (newest first unless `sort` says otherwise). */
 export interface ChannelPage extends ChannelSummary {
   uploads: ChannelUpload[];
+  sort?: ChannelSort | null;
+  /** Token for the next page of uploads; null at the end. */
+  more?: string | null;
+}
+
+/** The next page of a channel's uploads. */
+export interface ChannelUploads {
+  uploads: ChannelUpload[];
+  more: string | null;
 }
 
 /** A public playlist with (some of) its songs, for browsing without importing. */

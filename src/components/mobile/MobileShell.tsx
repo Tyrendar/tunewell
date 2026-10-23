@@ -1,5 +1,8 @@
 import { useState, type ReactNode, type RefObject } from "react";
-import { FOOTER_NAV, LIBRARY_NAV, PRIMARY_NAV, type NavItem, type ViewId } from "../../navigation";
+import { FOOTER_NAV, LIBRARY_NAV, PRIMARY_NAV, useNavigate, type NavItem, type ViewId } from "../../navigation";
+import { offlineKey, useOffline } from "../../cache/offline";
+import { songActions } from "../tracks/songActions";
+import { TrackMenu } from "../ui/TrackMenu";
 import { formatDuration } from "../../lib/format";
 import { playerActions, skipBy, SKIP_SEC, usePlayerState } from "../../player/usePlayer";
 import { upcoming } from "../../queue/queue";
@@ -244,6 +247,9 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
   const repeatLabel = { off: "Repeat: off", queue: "Repeat: queue", track: "Repeat: this song" }[q.repeat];
   const videoOn = useVideoMode();
   const lyricsOn = useLyricsMode();
+  const navigate = useNavigate();
+  const offlineState = useOffline();
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
 
   return (
     <div role="dialog" aria-label="Now playing" className="fixed inset-0 z-40 flex flex-col bg-ink px-6 pb-8 pt-3">
@@ -302,7 +308,35 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
           )}
         </div>
         {s.track && <FavoriteButton track={s.track} size={24} className="mt-1 shrink-0" />}
+        {s.track && (
+          <button
+            type="button"
+            aria-label={`More options for ${s.track.title}`}
+            onClick={(e) => {
+              const box = e.currentTarget.getBoundingClientRect();
+              setMenuAt({ x: box.right - 200, y: box.top - 8 });
+            }}
+            className="-mr-2 mt-1 shrink-0 p-1 text-muted"
+          >
+            <MoreIcon size={24} />
+          </button>
+        )}
       </div>
+      {s.track && menuAt && (
+        <TrackMenu
+          at={menuAt}
+          label={`Options for ${s.track.title}`}
+          onClose={() => setMenuAt(null)}
+          // The same as a song's ⋯ in a list; Go to an artist leaves the player for their page.
+          actions={songActions(s.track, {
+            navigate: (view, target) => {
+              onClose();
+              navigate(view, target);
+            },
+            downloaded: offlineState.downloaded.has(offlineKey(s.track)),
+          })}
+        />
+      )}
 
       {s.status === "error" && s.error && (
         <p role="alert" className="mt-3 text-sm text-danger">

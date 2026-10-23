@@ -139,10 +139,12 @@ interface ConfirmDialogProps {
   confirmLabel: string;
   onConfirm: () => void;
   onClose: () => void;
+  /** "danger" (the default) for destructive actions; "normal" for a plain yes. */
+  tone?: "danger" | "normal";
 }
 
-/** "Are you sure?" for destructive actions. */
-export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onClose }: ConfirmDialogProps) {
+/** "Are you sure?": destructive actions, or a choice that needs a second look. */
+export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onClose, tone = "danger" }: ConfirmDialogProps) {
   return (
     <Dialog title={title} onClose={onClose}>
       <p className="text-sm text-muted">{message}</p>
@@ -156,7 +158,7 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onClose
             onClose();
             onConfirm();
           }}
-          className="rounded-full bg-danger px-5 py-2 text-sm font-semibold text-ink"
+          className={tone === "danger" ? "rounded-full bg-danger px-5 py-2 text-sm font-semibold text-ink" : PRIMARY}
         >
           {confirmLabel}
         </button>

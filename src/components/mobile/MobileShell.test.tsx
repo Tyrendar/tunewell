@@ -6,6 +6,8 @@ import type { PlayerState } from "../../player/types";
 import { EMPTY_QUEUE, type QueueState } from "../../queue/queue";
 import type { SourceTrack } from "../../sources";
 import { MobileShell } from "./MobileShell";
+import { NavigationContext } from "../../navigation";
+import { useAddToPlaylistTrack, addToPlaylist } from "../../playlists/usePlaylists";
 
 // The shell only shows state and calls actions: replace the player and queue with fakes.
 const log: string[] = [];
@@ -75,5 +77,35 @@ describe("MobileShell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close player" }));
     expect(screen.queryByRole("dialog", { name: "Now playing" })).toBeNull();
     expect(log).toEqual(["togglePlay", "toggleShuffle", "previous", "cycleRepeat"]);
+  });
+
+  it("the full player's ⋯ has the song's options, like a list's", () => {
+    playerState = { ...idle, track: { ...song, artistRefs: [{ name: "Radiohead", id: "UCradiohead" }] }, status: "playing", durationSec: 262, playId: 1 };
+    let picking: SourceTrack | null = null;
+    function Picker() {
+      picking = useAddToPlaylistTrack();
+      return null;
+    }
+    const went: unknown[] = [];
+    render(
+      <NavigationContext.Provider value={(...a) => void went.push(a)}>
+        <MobileShell active="home" onNavigate={() => {}} mainRef={createRef()}>
+          <Picker />
+        </MobileShell>
+      </NavigationContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open player" }));
+    fireEvent.click(screen.getByRole("button", { name: "More options for Karma Police" }));
+    const items = screen.getAllByRole("menuitem").map((m) => m.textContent);
+    expect(items).toEqual(["Add to playlist…", "Go to Radiohead", "Song info", "Add to favorites", "Exclude from taste profile"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add to playlist…" }));
+    expect(picking).toMatchObject({ sourceId: "a" });
+    addToPlaylist.close();
+
+    // Going to the artist leaves the player for their page.
+    fireEvent.click(screen.getByRole("button", { name: "More options for Karma Police" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Go to Radiohead" }));
+    expect(went).toEqual([["artist", { name: "Radiohead", id: "UCradiohead" }]]);
+    expect(screen.queryByRole("dialog", { name: "Now playing" })).toBeNull();
   });
 });

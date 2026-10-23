@@ -202,9 +202,7 @@ class YouTubeMusicSource:
         """An artist's page: popular songs, albums, singles, songs they appear on, similar artists."""
         if not isinstance(artist_id, str) or not _ARTIST_ID.match(artist_id):
             raise InvalidRequest("not a valid YouTube Music artist id")
-        raw = _call(lambda: self.client.get_artist(artist_id))
-        if not isinstance(raw, dict) or not _text(raw.get("name")):
-            raise SourceError("unexpected response from YouTube Music")
+        raw = self._artist(artist_id)
         name = _text(raw["name"])
         own_id = raw.get("channelId") or artist_id
         songs = raw.get("songs") or {}
@@ -249,6 +247,30 @@ class YouTubeMusicSource:
                 if isinstance(r, dict) and isinstance(r.get("browseId"), str) and _ARTIST_ID.match(r["browseId"]) and _text(r.get("title"))
             ],
         }
+
+    def _artist(self, artist_id: str) -> dict[str, Any]:
+        """YouTube Music's artist page. A channel that isn't a music artist (a podcast, a video
+        essayist) is NotFound, so the app shows it as a channel instead; anything else that
+        goes wrong is tried once more (a dropped connection, a half-read answer) and then
+        reported as it is, never as "not an artist"."""
+        cause: Exception = ValueError("no answer")
+        for attempt in (1, 2):
+            if attempt == 2:
+                print(f"youtube: artist {artist_id}: {cause!r}; trying again", file=sys.stderr)
+            try:
+                raw = self.client.get_artist(artist_id)
+                if isinstance(raw, dict) and _text(raw.get("name")):
+                    return raw
+                cause = ValueError("an artist page without a name")
+            except KeyError as e:
+                if e.args and e.args[0] == "musicImmersiveHeaderRenderer":  # a channel's page, not an artist's
+                    raise NotFound("this channel isn't a music artist") from e
+                cause = e
+            except SourceError:
+                raise
+            except Exception as e:
+                cause = e
+        raise (_translated(cause) or SourceError("unexpected response from YouTube Music")) from cause
 
     def similar_tracks(self, source_id: str) -> list[dict[str, Any]]:
         """Songs like this one (YouTube Music's song radio), without the song itself."""
@@ -388,16 +410,26 @@ def _call(fn):
     """Runs a ytmusicapi call, translating its failures into protocol errors."""
     try:
         return fn()
-    except (requests.ConnectionError, requests.Timeout) as e:
-        # The cause (DNS, TLS, proxy...) goes to the log; the UI gets the plain message.
+    except Exception as e:
+        error = _translated(e)
+        if error is None:
+            raise
+        raise error from e
+
+
+def _translated(e: Exception) -> SourceError | None:
+    """The protocol error for a ytmusicapi failure (None: not one of its failures)."""
+    if isinstance(e, (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError)):
+        # The cause (DNS, TLS, proxy, a dropped connection...) goes to the log; the UI gets the plain message.
         print(f"youtube music: request failed: {e!r}", file=sys.stderr)
-        raise NetworkError("could not reach YouTube Music") from e
-    except YTMusicError as e:
-        raise SourceError(f"YouTube Music rejected the request: {_first_line(e)}") from e
-    except (json.JSONDecodeError, KeyError, IndexError, TypeError, ValueError, AttributeError) as e:
+        return NetworkError("could not reach YouTube Music")
+    if isinstance(e, YTMusicError):
+        return SourceError(f"YouTube Music rejected the request: {_first_line(e)}")
+    if isinstance(e, (json.JSONDecodeError, KeyError, IndexError, TypeError, ValueError, AttributeError)):
         # The response wasn't what ytmusicapi expected: a proxy/captive-portal page,
         # or YouTube changed its format (update ytmusicapi).
-        raise SourceError("unexpected response from YouTube Music") from e
+        return SourceError("unexpected response from YouTube Music")
+    return None
 
 
 def _optional(job, fallback, what: str):

@@ -129,6 +129,26 @@ describe("recommendations", () => {
     expect(recs.newReleases.singles.some((r) => r.artist === "Annoying Band")).toBe(false);
   });
 
+  it("excluded songs shape nothing: not seeds, not recommended, and their artists not either", async () => {
+    // A kids' playlist was left out: Baby Songs played a lot, and Thom Yorke once (but liked elsewhere too).
+    const profile = buildProfile([
+      ...[...PROFILE.tracks.map((t) => t.signals)],
+      { ...sig(song("bs1", "Baby Songs"), { plays: 99, totalPlays: 99, recentPlays: 50 }), excluded: true,
+        track: { ...sig(song("bs1", "Baby Songs"), {}).track, lastPlayedAt: NOW } },
+      { ...sig(song("x1", "Unknown Artist"), { plays: 1, totalPlays: 1 }), excluded: true },
+    ]);
+    expect(profile.artists.map((a) => a.name)).not.toContain("Baby Songs");
+    expect([...profile.excludedArtists]).toEqual(["baby songs", "unknown artist"]);
+    const { source, calls } = world();
+    const recs = await recommend(profile, source, {}, NOW, fixed);
+    expect(calls).not.toContain("similar bs1"); // the most recent play, but excluded: not a seed
+    expect(calls).not.toContain("artist Baby Songs");
+    const all = [...recs.recommended, ...(recs.moreLikeThis?.tracks ?? []), ...recs.discover, ...recs.rediscover, ...recs.newReleases.trending];
+    expect(all.map((t) => t.sourceId)).not.toContain("x1"); // from a radio, but excluded
+    expect(all.some((t) => t.artist === "Unknown Artist" || t.artist === "Baby Songs")).toBe(false);
+    expect(recs.moreLikeThis?.seed.sourceId).toBe("rh1");
+  });
+
   it("few songs per artist (more only to fill the familiar share), and a song appears in one section at most", async () => {
     const recs = await recommend(PROFILE, world().source, {}, NOW, fixed);
     const max = (tracks: SourceTrack[]) => {

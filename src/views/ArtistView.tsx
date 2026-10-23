@@ -7,6 +7,7 @@ import { toast } from "../lib/toasts";
 import { followStore, useFollowing } from "../artists/followStore";
 import { artistStore, useArtistState } from "../artists/artistStore";
 import type { ViewProps } from "../navigation";
+import { platform } from "../platform";
 import { playerActions, usePlayerState } from "../player/usePlayer";
 import { queue } from "../queue/useQueue";
 import type { ArtistPage, Release, SourceTrack } from "../sources/types";
@@ -34,14 +35,21 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- reopen only for another artist
 
   if (!artist) return null;
-  const page = s.page.value;
+  // The store holds the last artist opened: until this one's open starts (the effect above),
+  // that's another artist's page or failure, which mustn't show here (as a page, or as "not an
+  // artist" turning this one into a channel).
+  const mine = s.ref !== null && (s.ref.id ?? s.ref.name) === key;
+  const status = mine ? s.page.status : "loading";
+  const page = mine ? s.page.value : null;
 
-  if (s.page.status === "error") {
+  if (status === "error") {
     // Channels that aren't music artists (podcasts, video essays, ...) have no artist page:
     // their channel page is shown instead. Video results credit their channel like an artist.
-    // A network problem is just reported (it would fail for the channel page too).
-    const unreachable = s.page.code === "network" || s.page.code === "timeout";
-    if (artist.id && CHANNEL_ID.test(artist.id) && !unreachable) return <ChannelView channel={{ channelId: artist.id, name: artist.name }} onNavigate={onNavigate} />;
+    // Only when YouTube Music says so ("not found"): any other failure (offline, a hiccup)
+    // is reported with Try again, so a music artist is never shown as a bare channel.
+    if (artist.id && CHANNEL_ID.test(artist.id) && s.page.code === "not_found") {
+      return <ChannelView channel={{ channelId: artist.id, name: artist.name }} onNavigate={onNavigate} />;
+    }
     return (
       <EmptyState
         icon={AlertIcon}
@@ -73,6 +81,8 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
 
   const popular = showAllPopular ? page.popular : page.popular.slice(0, POPULAR_SHOWN);
   const toggleRelease = (r: Release) => {
+    // On a phone the tracks would open below every cover, out of sight: the album gets its own page.
+    if (platform.isTouch) return onNavigate("collection", { kind: "album", id: r.id, title: r.title });
     const next = openRelease === r.id ? null : r.id;
     setOpenRelease(next);
     if (next) void artistStore.openAlbum(next);
@@ -220,7 +230,7 @@ function Releases({ releases, open, onToggle }: { releases: Release[]; open: str
           <li key={r.id}>
             <button
               type="button"
-              aria-expanded={open === r.id}
+              aria-expanded={platform.isTouch ? undefined : open === r.id}
               onClick={() => onToggle(r)}
               className={`w-full rounded-xl p-2 text-left transition-colors hover:bg-raised ${open === r.id ? "bg-raised" : ""}`}
             >

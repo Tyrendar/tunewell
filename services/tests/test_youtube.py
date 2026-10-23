@@ -164,6 +164,39 @@ class ArtistTests(unittest.TestCase):
         self.assertEqual([t["sourceId"] for t in page["appearsOn"]], ["collab00001"], "credited, but not first")
         self.assertEqual(page["related"], [{"id": THOM, "name": "Thom Yorke", "artworkUrl": "https://lh3.example/thom=w226-h226"}])
 
+    def flaky(self, *failures):
+        """A client whose artist page fails like this first (each in turn), then answers."""
+        client = self.full_client()
+        answer, queue = client.get_artist, list(failures)
+
+        def get_artist(channelId):
+            if queue:
+                client.calls.append(("get_artist", channelId))
+                raise queue.pop(0)
+            return answer(channelId)
+
+        client.get_artist = get_artist
+        return client
+
+    def test_a_channel_that_isnt_a_music_artist_is_not_found(self):
+        # What ytmusicapi does with a podcast's or video essayist's channel.
+        client = self.flaky(KeyError("musicImmersiveHeaderRenderer"))
+        with self.assertRaisesRegex(NotFound, "isn't a music artist"):
+            YouTubeMusicSource(client).get_artist(RADIOHEAD)
+        self.assertEqual([c for c in client.calls if c[0] == "get_artist"], [("get_artist", RADIOHEAD)], "not asked again")
+
+    def test_a_hiccup_is_tried_again_and_never_called_not_an_artist(self):
+        dropped = requests.exceptions.ChunkedEncodingError("Connection broken")
+        page = YouTubeMusicSource(self.flaky(dropped)).get_artist(RADIOHEAD)
+        self.assertEqual(page["name"], "Radiohead")
+        page = YouTubeMusicSource(self.flaky(KeyError("contents"))).get_artist(RADIOHEAD)
+        self.assertEqual(page["name"], "Radiohead")
+        with self.assertRaises(NetworkError):
+            YouTubeMusicSource(self.flaky(dropped, dropped)).get_artist(RADIOHEAD)
+        with self.assertRaises(SourceError) as failed:
+            YouTubeMusicSource(self.flaky(KeyError("contents"), TypeError("x"))).get_artist(RADIOHEAD)
+        self.assertNotIsInstance(failed.exception, NotFound)
+
     def test_a_failing_extra_still_gives_a_page(self):
         client = self.full_client(playlist_error=requests.ConnectionError(), search_result=None)
         page = YouTubeMusicSource(client).get_artist(RADIOHEAD)

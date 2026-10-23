@@ -8,6 +8,20 @@ const sig = (id: string, artist: string, patch: Partial<TrackSignals> = {}): Tra
   favorite: false, playlistAdds: 0, importedAdds: 0, ...patch,
 });
 
+describe("left out of the taste profile", () => {
+  it("excluded songs don't count; their artists are kept out unless liked elsewhere", () => {
+    const p = buildProfile([
+      sig("a", "Liked", { plays: 5, totalPlays: 5 }),
+      sig("k1", "Kids Band", { plays: 40, totalPlays: 40, favorite: true, excluded: true }),
+      sig("k2", "Kids Band, Liked", { plays: 3, totalPlays: 3, excluded: true }),
+    ]);
+    expect(p.tracks.map((t) => t.key)).toEqual(["youtube:a"]);
+    expect(p.artists.map((a) => a.name)).toEqual(["Liked"]);
+    expect([...p.excludedTracks]).toEqual(["youtube:k1", "youtube:k2"]);
+    expect([...p.excludedArtists]).toEqual(["kids band"]);
+  });
+});
+
 describe("song scores", () => {
   it("more plays score higher, with diminishing returns", () => {
     const s = (n: number) => trackScore(sig("a", "X", { plays: n, totalPlays: n, avgCompletion: 1 }));

@@ -1,6 +1,6 @@
 import type { SourceTrack } from "../sources";
 import type { PlaylistsApi } from "./playlistsApi";
-import type { PlaylistDetail, PlaylistSummary } from "./types";
+import { duplicateEntries, type PlaylistDetail, type PlaylistSummary } from "./types";
 import { errorMessage } from "../lib/errors";
 
 type Status = "idle" | "loading" | "ready" | "error";
@@ -127,8 +127,9 @@ export function createPlaylistsStore(api: PlaylistsApi) {
         () => {
           const entries = open.entries.filter((e) => e.entryId !== entryId).map((e, i) => ({ ...e, position: i }));
           setDetail({ playlist: { ...open, entries, trackCount: entries.length } });
+          const duplicates = duplicateEntries(entries).size;
           setList({
-            playlists: state.list.playlists.map((p) => (p.id === open.id ? { ...p, trackCount: entries.length } : p)),
+            playlists: state.list.playlists.map((p) => (p.id === open.id ? { ...p, trackCount: entries.length, duplicates } : p)),
           });
         },
         () => api.removeEntry(entryId),
@@ -153,6 +154,18 @@ export function createPlaylistsStore(api: PlaylistsApi) {
         () => api.moveEntry(entryId, target),
         "Couldn't move the song",
       );
+    },
+
+    /** Removes repeated songs (the first of each stays); throws so the caller can report failure. */
+    async removeDuplicates(playlistId: number): Promise<number> {
+      const removed = await api.removeDuplicates(playlistId);
+      if (state.detail.id === playlistId) await this.loadDetail(playlistId);
+      const open = detailOf(playlistId);
+      if (open) {
+        const { entries: _, ...summary } = open;
+        replaceSummary(summary);
+      }
+      return removed;
     },
 
     /** Records that the playlist was played (keeps its songs cached). Not worth bothering the user if it fails. */

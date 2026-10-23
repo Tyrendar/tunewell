@@ -68,6 +68,8 @@ pub struct Playlist {
     pub cover_url: Option<String>,
     pub description: Option<String>,
     pub track_count: i64,
+    /// Entries that repeat a song already earlier in the playlist.
+    pub duplicates: i64,
 }
 
 /// One row of a playlist. `entry_id` identifies the row, so duplicates of the same track are distinct.

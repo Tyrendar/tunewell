@@ -8,16 +8,19 @@ from typing import Any, Callable
 from . import sponsorblock, updates
 from .lyrics import Lyrics
 from .stream import StreamService
+from .translate import Translator
 from .youtube import YouTubeMusicSource
 from .youtube_channel import YouTubeChannels
+from .youtube_uploads import Uploads
 from .youtube_playlist import PlaylistJobs
 
 
 def make_handlers() -> dict[str, Callable[..., Any]]:
     updates.activate()  # before yt-dlp is first imported (Android; no-op elsewhere)
-    channels = YouTubeChannels()
+    channels = YouTubeChannels(uploads=Uploads())
     source = YouTubeMusicSource(channels=channels)
     lyrics = Lyrics(source)
+    translator = Translator()
     streams = StreamService()  # one instance: prefetches and plays share downloads
     playlists = PlaylistJobs()
     return {
@@ -28,11 +31,13 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "get_artist": source.get_artist,
         "get_album": source.get_album,
         "get_channel": channels.get,
+        "channel_uploads": channels.more,
         "search_all": source.search_all,
         "get_playlist": source.get_playlist,
         "similar_tracks": source.similar_tracks,
         "sponsor_segments": sponsorblock.segments,
         "lyrics": lyrics.lyrics,
+        "translate": translator.translate,
         "discover": source.discover,
         "playlist_start": lambda link: playlists.start(link),
         "playlist_status": lambda job_id: playlists.status(job_id),

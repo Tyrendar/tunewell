@@ -1,10 +1,14 @@
 """YouTube channels that aren't (only) music: podcasts, audiobooks, video essays, ...
 
-Read with yt-dlp from YouTube itself (not YouTube Music, whose artist pages only exist for
-music artists): a search for channels, and a channel's latest uploads, newest first.
+Read from YouTube itself (not YouTube Music, whose artist pages only exist for music
+artists): a search for channels (yt-dlp), and a channel's uploads page by page, newest,
+oldest or most popular first (youtube_uploads; yt-dlp's latest uploads if that fails).
 
     channel summary: {id, name, artworkUrl, subscribers, description}
-    channel page:    summary + {uploads: [track + publishedAt]}
+    channel page:    summary + {uploads: [track + publishedAt], sort, more}
+    more uploads:    {uploads, more}
+
+`more` is the token for the next page (None at the end).
 
 Upload dates are YouTube's "3 days ago" turned into a time (approximate), or None.
 """
@@ -19,6 +23,7 @@ from urllib.parse import quote_plus
 
 from .errors import InvalidRequest, NetworkError, NotFound, SourceError
 from .youtube import MAX_QUERY_LENGTH, _track, largest_thumbnail
+from .youtube_uploads import SORTS, TOKEN, Uploads
 
 CHANNEL_ID = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
 SEARCH_LIMIT = 12
@@ -64,9 +69,11 @@ def read_with_ytdlp(url: str, limit: int) -> dict[str, Any]:
 
 
 class YouTubeChannels:
-    def __init__(self, read: Reader = read_with_ytdlp) -> None:
-        # The reader is injectable so tests can run without network access.
+    def __init__(self, read: Reader = read_with_ytdlp, uploads: Uploads | None = None) -> None:
+        # Both injectable so tests can run without network access. Without `uploads` (tests),
+        # a channel's latest uploads come from yt-dlp, one page only.
         self._read = read
+        self._uploads = uploads
 
     def search(self, query: str, limit: int = SEARCH_LIMIT) -> list[dict[str, Any]]:
         if not isinstance(query, str) or not query.strip():
@@ -81,16 +88,58 @@ class YouTubeChannels:
         found = [c for c in (normalize_channel_result(e) for e in islice(entries, limit)) if c]
         return _unique_by_id(found)
 
-    def get(self, channel_id: str, limit: int = UPLOADS_LIMIT) -> dict[str, Any]:
-        if not isinstance(channel_id, str) or not CHANNEL_ID.match(channel_id.strip()):
-            raise InvalidRequest("not a valid YouTube channel id")
-        info = self._read(f"https://www.youtube.com/channel/{channel_id.strip()}/videos", limit)
+    def get(self, channel_id: str, sort: str = "newest", limit: int = UPLOADS_LIMIT) -> dict[str, Any]:
+        """The channel and the first page of its uploads in `sort` order (newest, oldest, popular)."""
+        channel_id = _channel_id(channel_id)
+        if sort not in SORTS:
+            raise InvalidRequest(f"sort must be one of {', '.join(SORTS)}")
+        if self._uploads is not None:
+            try:
+                found = self._uploads.first(channel_id, sort)
+            except (NetworkError, NotFound):
+                raise
+            except SourceError as e:
+                if sort != "newest":
+                    raise
+                print(f"youtube: channel {channel_id}: reading the page failed ({e}); asking yt-dlp", file=sys.stderr)
+            else:
+                page = found["summary"]
+                ref = [{"name": page["name"], "id": page["id"]}]
+                page["uploads"] = [u for u in (normalize_upload(e, ref) for e in found["uploads"]) if u]
+                page["sort"] = sort
+                page["more"] = found["more"]
+                print(f"youtube: channel {page['name']!r}: {len(page['uploads'])} uploads ({sort})", file=sys.stderr)
+                return page
+        elif sort != "newest":
+            raise SourceError("this channel's uploads can only be listed newest first")
+        info = self._read(f"https://www.youtube.com/channel/{channel_id}/videos", limit)
         page = summary_of(info)
-        page["id"] = info.get("channel_id") or channel_id.strip()
+        page["id"] = info.get("channel_id") or channel_id
         ref = [{"name": page["name"], "id": page["id"]}]
         page["uploads"] = [u for u in (normalize_upload(e, ref) for e in islice(info.get("entries") or [], limit)) if u]
+        page["sort"] = sort
+        page["more"] = None  # yt-dlp's list can't be continued
         print(f"youtube: channel {page['name']!r}: {len(page['uploads'])} uploads", file=sys.stderr)
         return page
+
+    def more(self, channel_id: str, name: str, token: str) -> dict[str, Any]:
+        """The next page of a channel's uploads (`token`: the page before's `more`)."""
+        channel_id = _channel_id(channel_id)
+        if not isinstance(token, str) or not TOKEN.match(token):
+            raise InvalidRequest("not a valid page token")
+        if not isinstance(name, str) or not name.strip():
+            raise InvalidRequest("the channel's name is missing")
+        if self._uploads is None:
+            raise SourceError("this channel's uploads can't be continued")
+        found = self._uploads.next(token)
+        ref = [{"name": name.strip(), "id": channel_id}]
+        return {"uploads": [u for u in (normalize_upload(e, ref) for e in found["uploads"]) if u], "more": found["more"]}
+
+
+def _channel_id(channel_id: Any) -> str:
+    if not isinstance(channel_id, str) or not CHANNEL_ID.match(channel_id.strip()):
+        raise InvalidRequest("not a valid YouTube channel id")
+    return channel_id.strip()
 
 
 def summary_of(info: dict[str, Any]) -> dict[str, Any]:

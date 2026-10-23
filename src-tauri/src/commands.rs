@@ -90,6 +90,13 @@ pub async fn player_lyrics(state: State<'_, SourceState>, source_id: String, lan
     blocking(move || source.lyrics(&source_id, language.as_deref())).await
 }
 
+/// Lyrics or subtitle lines translated into `target` (a language code), one by one.
+#[tauri::command]
+pub async fn player_translate(state: State<'_, SourceState>, texts: Vec<String>, target: String) -> Result<crate::source::Translation, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.translate(&texts, &target)).await
+}
+
 /// The playing song's video, shown muted alongside its audio (podcast pictures, music videos).
 #[tauri::command]
 pub async fn player_video(
@@ -501,11 +508,24 @@ pub async fn source_get_album(state: State<'_, SourceState>, album_id: String) -
     blocking(move || source.get_album(&album_id)).await
 }
 
-/// A channel and its latest uploads (podcasts, audiobooks, video essays, ...).
+/// A channel and the first of its uploads (podcasts, audiobooks, video essays, ...), newest
+/// first unless `sort` says "oldest" or "popular".
 #[tauri::command]
-pub async fn source_get_channel(state: State<'_, SourceState>, channel_id: String) -> Result<crate::source::ChannelPage, SourceError> {
+pub async fn source_get_channel(state: State<'_, SourceState>, channel_id: String, sort: Option<String>) -> Result<crate::source::ChannelPage, SourceError> {
     let source = state.source.clone();
-    blocking(move || source.get_channel(&channel_id)).await
+    blocking(move || source.get_channel(&channel_id, sort.as_deref().unwrap_or("newest"))).await
+}
+
+/// More of a channel's uploads, as the page scrolls (`token`: the page before's `more`).
+#[tauri::command]
+pub async fn source_channel_uploads(
+    state: State<'_, SourceState>,
+    channel_id: String,
+    name: String,
+    token: String,
+) -> Result<crate::source::ChannelUploads, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.channel_uploads(&channel_id, &name, &token)).await
 }
 
 /// Songs, artists, albums and playlists for the Search page. "Latest only", like source_search:
@@ -771,6 +791,18 @@ pub async fn playlists_add_track(
     Ok(summary)
 }
 
+/// Removes repeated songs from a playlist (the first of each stays). Returns how many went.
+#[tauri::command]
+pub async fn playlists_remove_duplicates(app: AppHandle, playlist_id: i64) -> Result<usize, CommandError> {
+    with_db(app, move |conn| playlists::remove_duplicates(conn, playlist_id)).await
+}
+
+/// The playlists that already have a song, before adding it to another (or the same) one.
+#[tauri::command]
+pub async fn playlists_containing(app: AppHandle, source: String, source_id: String) -> Result<Vec<playlists::Holding>, CommandError> {
+    with_db(app, move |conn| playlists::containing(conn, &source, &source_id)).await
+}
+
 #[tauri::command]
 pub async fn playlists_remove_entry(app: AppHandle, entry_id: i64) -> Result<(), CommandError> {
     with_db(app, move |conn| playlists::remove_entry(conn, entry_id)).await
@@ -944,6 +976,24 @@ pub async fn library_record_skip(app: AppHandle, track_id: i64, listened_ms: i64
 }
 
 /// Listening signals per song, for building recommendations.
+/// Songs and playlists left out of the taste profile.
+#[tauri::command]
+pub async fn taste_exclusions(app: AppHandle) -> Result<crate::recommendations::Exclusions, CommandError> {
+    with_db(app, crate::recommendations::exclusions).await
+}
+
+/// Leaves a song out of the taste profile, or takes it back in.
+#[tauri::command]
+pub async fn taste_exclude_track(app: AppHandle, track: SourceTrack, excluded: bool) -> Result<(), CommandError> {
+    with_db(app, move |conn| crate::recommendations::set_track_excluded(conn, &track, excluded, db::now_ms())).await
+}
+
+/// Leaves a playlist's songs out of the taste profile, or takes them back in.
+#[tauri::command]
+pub async fn taste_exclude_playlist(app: AppHandle, playlist_id: i64, excluded: bool) -> Result<(), CommandError> {
+    with_db(app, move |conn| crate::recommendations::set_playlist_excluded(conn, playlist_id, excluded)).await
+}
+
 #[tauri::command]
 pub async fn recommendation_signals(app: AppHandle) -> Result<Vec<crate::recommendations::TrackSignals>, CommandError> {
     with_db(app, |conn| crate::recommendations::signals(conn, db::now_ms())).await

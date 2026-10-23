@@ -119,7 +119,7 @@ describe("TrackList", () => {
     render(<Harness log={log} />);
     fireEvent.click(screen.getByRole("button", { name: "More options for No Surprises" }));
     const items = within(screen.getByRole("menu")).getAllByRole("menuitem").map((m) => m.textContent);
-    expect(items).toEqual(["Play next", "Add to playlist…", "Go to Radiohead", "Song info", "Add to favorites"]);
+    expect(items).toEqual(["Play next", "Add to playlist…", "Go to Radiohead", "Song info", "Add to favorites", "Exclude from taste profile"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Play next" }));
     expect(log).toContain("next b@1");
     expect(screen.queryByRole("menu")).toBeNull();

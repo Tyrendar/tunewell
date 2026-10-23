@@ -31,6 +31,7 @@ import { connectPageHistory, pushPage } from "./platform/backHistory";
 import { followStore } from "./artists/followStore";
 import { toast } from "./lib/toasts";
 import { SkipNotice } from "./components/player/SkipNotice";
+import { exclusions } from "./recommendations/exclusions";
 
 interface Route {
   view: ViewId;
@@ -70,9 +71,11 @@ export default function App() {
   const mainRef = useRef<HTMLElement>(null);
   const View = VIEWS[view] ?? HomeView;
 
-  // Hearts appear everywhere, so favorites load at startup.
+  // Hearts appear everywhere, so favorites load at startup; so does what's left out of the
+  // taste profile (every song's menu says).
   useEffect(() => {
     void favoritesStore.load();
+    exclusions.load().catch((e) => console.warn("Couldn't read what's left out of the taste profile:", e));
   }, []);
 
   // New music from followed artists: checked at startup and every few hours while open.

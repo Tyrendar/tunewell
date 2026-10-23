@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../lib/errors";
-import { getVideo, syncVideo, type VideoStream } from "../../player/video";
+import { createAudioClock, getVideo, syncVideo, type VideoStream } from "../../player/video";
 import { player } from "../../player/usePlayer";
 import type { SourceTrack } from "../../sources/types";
 
 /** How often the video is checked against the audio (besides every player change). */
-const CHECK_EVERY_MS = 1000;
+const CHECK_EVERY_MS = 250;
 
 /**
  * The playing song's video, muted and in step with the audio. Mounted only while shown:
@@ -32,14 +32,17 @@ export function VideoView({ track, className = "" }: { track: SourceTrack; class
   useEffect(() => {
     const el = ref.current;
     if (!el || !url) return;
+    const audioAt = createAudioClock();
     const sync = () => {
       if (el.readyState === 0) return; // no metadata yet: positions mean nothing
       const s = player.getState();
       if (s.track?.sourceId !== track.sourceId) return;
+      const playing = s.status === "playing" && !s.buffering;
       const action = syncVideo(
-        { currentTime: el.currentTime, paused: el.paused, seeking: el.seeking },
-        { positionSec: s.positionSec, playing: s.status === "playing" && !s.buffering },
+        { currentTime: el.currentTime, paused: el.paused, seeking: el.seeking, playbackRate: el.playbackRate },
+        { positionSec: audioAt({ positionSec: s.positionSec, playing }), playing },
       );
+      if (action.rate !== undefined) el.playbackRate = action.rate;
       if (action.seekTo !== undefined) el.currentTime = Math.min(action.seekTo, Number.isFinite(el.duration) ? el.duration : action.seekTo);
       if (action.play) void el.play().catch(() => {}); // muted video may always play; a failure just leaves the picture still
       if (action.pause) el.pause();

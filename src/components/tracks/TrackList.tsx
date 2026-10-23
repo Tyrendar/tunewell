@@ -3,16 +3,11 @@ import { formatDurationMs } from "../../lib/format";
 import type { SourceTrack } from "../../sources";
 import { TrackArtwork } from "../ui/Artwork";
 import { ClockIcon, DownloadedIcon, MoreIcon, PauseIcon, PlayIcon, VolumeIcon } from "../ui/icons";
-import { offline, offlineKey, useOffline } from "../../cache/offline";
-import { describeRemoval } from "../playlists/DownloadButton";
-import { toast } from "../../lib/toasts";
+import { offlineKey, useOffline } from "../../cache/offline";
 import { TrackMenu, type MenuAction } from "../ui/TrackMenu";
 import { FavoriteButton } from "../ui/FavoriteButton";
-import { favoritesStore } from "../../favorites/useFavorites";
-import { addToPlaylist } from "../../playlists/usePlaylists";
-import { songInfo } from "../../tracks/songInfo";
 import { ArtistLinks } from "../artists/ArtistLinks";
-import { artistRefsOf } from "../../artists/artistStore";
+import { songActions } from "./songActions";
 import { useNavigate } from "../../navigation";
 import { platform } from "../../platform";
 
@@ -20,6 +15,8 @@ interface TrackListProps {
   tracks: SourceTrack[];
   /** Accessible name of the list (e.g. "Search results"). */
   label: string;
+  /** A word shown on the row before the artist (e.g. "Duplicate"), or null. */
+  badge?: (track: SourceTrack, index: number) => string | null;
   /** Up to two extra columns before the duration (e.g. "Last played"). Renderers get the row index too. */
   extras?: { header: string; render: (track: SourceTrack, index: number) => ReactNode }[];
   /** Selected row key (see `keys`). */
@@ -45,6 +42,7 @@ interface TrackListProps {
 }
 
 const optionId = (sourceId: string) => `result-${sourceId}`;
+
 
 // # | title + artist | album (wide windows) | [extra] | ♥ | duration | ⋯
 const ROW =
@@ -72,6 +70,7 @@ export function TrackList({
   tracks: results,
   label,
   extras = [],
+  badge,
   keys,
   onMove,
   selectedId,
@@ -261,6 +260,11 @@ export function TrackList({
                 <div className="min-w-0">
                   <p className={`truncate font-medium ${current ? "text-brass" : ""}`}>{r.title}</p>
                   <p className="truncate text-xs text-muted">
+                    {badge?.(r, i) && (
+                      <span className="mr-1.5 rounded bg-brass/15 px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-brass">
+                        {badge(r, i)}
+                      </span>
+                    )}
                     {showOffline && offlineState.downloaded.has(offlineKey(r)) && (
                       <DownloadedIcon size={12} role="img" aria-label="Downloaded" className="mr-1 inline-block align-[-1px] text-brass" />
                     )}
@@ -304,22 +308,7 @@ export function TrackList({
           label={`Options for ${menu.result.title}`}
           actions={[
             ...menuActions(menu.result, menu.index),
-            { label: "Add to playlist…", onSelect: () => addToPlaylist.open(menu.result) },
-            ...artistRefsOf(menu.result).map((ref) => ({ label: `Go to ${ref.name}`, onSelect: () => navigate("artist", ref) })),
-            { label: "Song info", onSelect: () => songInfo.open(menu.result) },
-            ...(offlineState.downloaded.has(offlineKey(menu.result))
-              ? [{
-                  label: platform.hasOfflineDownloads ? "Remove download" : "Remove from cache",
-                  onSelect: () =>
-                    void offline.removeSongs([menu.result]).then(
-                      (r) => toast.show(describeRemoval(r)),
-                      () => toast.show("Couldn't remove the song from the cache", "error"),
-                    ),
-                }]
-              : []),
-            favoritesStore.isFavorite(menu.result)
-              ? { label: "Remove from favorites", onSelect: () => void favoritesStore.toggle(menu.result) }
-              : { label: "Add to favorites", onSelect: () => void favoritesStore.toggle(menu.result) },
+            ...songActions(menu.result, { navigate, downloaded: offlineState.downloaded.has(offlineKey(menu.result)) }),
           ]}
           onClose={() => {
             setMenu(null);

@@ -16,7 +16,28 @@ export interface PlaylistSummary {
   coverUrl?: string | null;
   description?: string | null;
   trackCount: number;
+  /** Entries repeating a song already earlier in the playlist. */
+  duplicates?: number;
   coverUrls: string[];
+}
+
+/** A playlist that already has a song (mirrors Rust Holding). */
+export interface Holding {
+  playlistId: number;
+  name: string;
+  /** How many times the song is in it. */
+  times: number;
+}
+
+/** Entries that repeat a song already earlier in the list (the first of each isn't one). */
+export function duplicateEntries(entries: PlaylistEntry[]): Set<number> {
+  const seen = new Set<number>();
+  const repeats = new Set<number>();
+  for (const e of entries) {
+    if (seen.has(e.track.id)) repeats.add(e.entryId);
+    else seen.add(e.track.id);
+  }
+  return repeats;
 }
 
 export interface PlaylistEntry {

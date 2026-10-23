@@ -10,7 +10,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 const PLAYLIST_SELECT: &str = "
     SELECT p.id, p.name, p.created_at, p.updated_at, p.last_played_at,
            p.origin_source, p.origin_id, p.imported_at, p.cover_url, p.description,
-           (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id)
+           (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id),
+           (SELECT COUNT(*) - COUNT(DISTINCT pt.track_id) FROM playlist_tracks pt WHERE pt.playlist_id = p.id)
     FROM playlists p";
 
 fn map_playlist(row: &rusqlite::Row) -> rusqlite::Result<Playlist> {
@@ -26,6 +27,7 @@ fn map_playlist(row: &rusqlite::Row) -> rusqlite::Result<Playlist> {
         cover_url: row.get(8)?,
         description: row.get(9)?,
         track_count: row.get(10)?,
+        duplicates: row.get(11)?,
     })
 }
 
@@ -163,6 +165,53 @@ pub fn add_track(conn: &Connection, playlist_id: i64, track_id: i64) -> Result<i
     })
 }
 
+/// Removes the entries that repeat a song already earlier in the playlist (the first stays
+/// where it is). Returns how many were removed.
+pub fn remove_duplicates(conn: &Connection, playlist_id: i64) -> Result<usize> {
+    atomic(conn, |tx| {
+        if !touch(&tx, playlist_id)? {
+            return Err(DbError::NotFound("playlist"));
+        }
+        let repeats: Vec<i64> = {
+            let mut stmt = tx.prepare(
+                "SELECT pt.id FROM playlist_tracks pt
+                 WHERE pt.playlist_id = ?1 AND EXISTS (
+                     SELECT 1 FROM playlist_tracks first
+                     WHERE first.playlist_id = ?1 AND first.track_id = pt.track_id AND first.position < pt.position)",
+            )?;
+            let ids = stmt.query_map([playlist_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            ids
+        };
+        // One at a time: the trigger closes each gap.
+        for id in &repeats {
+            tx.execute("DELETE FROM playlist_tracks WHERE id = ?1", [id])?;
+        }
+        Ok(repeats.len())
+    })
+}
+
+/// A playlist holding a song: which, and how many times.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Holding {
+    pub playlist_id: i64,
+    pub name: String,
+    pub times: i64,
+}
+
+/// The playlists that already have this song (by the source's id for it), in list order.
+pub fn containing(conn: &Connection, source: &str, source_id: &str) -> Result<Vec<Holding>> {
+    let mut stmt = conn.prepare(
+        "SELECT p.id, p.name, COUNT(*) FROM playlists p
+         JOIN playlist_tracks pt ON pt.playlist_id = p.id
+         JOIN tracks t ON t.id = pt.track_id
+         WHERE t.source = ?1 AND t.source_id = ?2
+         GROUP BY p.id ORDER BY p.created_at, p.id",
+    )?;
+    let rows = stmt.query_map(params![source, source_id], |r| Ok(Holding { playlist_id: r.get(0)?, name: r.get(1)?, times: r.get(2)? }))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Removes one entry; the trigger closes the gap it leaves.
 pub fn remove_entry(conn: &Connection, entry_id: i64) -> Result<()> {
     atomic(conn, |tx| {
@@ -292,6 +341,35 @@ mod tests {
         assert_eq!(get(&conn, p.id).unwrap(), None);
         assert!(matches!(delete(&conn, p.id), Err(DbError::NotFound(_))));
         assert!(matches!(rename(&conn, p.id, "x"), Err(DbError::NotFound(_))));
+    }
+
+    #[test]
+    fn duplicates_are_counted_found_and_removed_keeping_the_first() {
+        let conn = test_conn();
+        let (p, _) = playlist_abcd(&conn);
+        let a = sample(&conn, "A", "A").id;
+        let c = sample(&conn, "C", "C").id;
+        add_track(&conn, p, a).unwrap();
+        add_track(&conn, p, c).unwrap();
+        add_track(&conn, p, a).unwrap();
+        assert_eq!(order(&conn, p), ["A", "B", "C", "D", "A", "C", "A"]);
+        assert_eq!(get(&conn, p).unwrap().unwrap().duplicates, 3);
+
+        let other = create(&conn, "Other").unwrap();
+        add_track(&conn, other.id, a).unwrap();
+        let track = super::super::tracks::get_track(&conn, a).unwrap().unwrap();
+        let held = containing(&conn, &track.source, &track.source_id).unwrap();
+        assert_eq!(
+            held.iter().map(|h| (h.name.as_str(), h.times)).collect::<Vec<_>>(),
+            [("Test", 3), ("Other", 1)]
+        );
+        assert_eq!(containing(&conn, "youtube", "nothere").unwrap(), []);
+
+        assert_eq!(remove_duplicates(&conn, p).unwrap(), 3);
+        assert_eq!(order(&conn, p), ["A", "B", "C", "D"]);
+        assert_eq!(get(&conn, p).unwrap().unwrap().duplicates, 0);
+        assert_eq!(remove_duplicates(&conn, p).unwrap(), 0);
+        assert!(matches!(remove_duplicates(&conn, 999), Err(DbError::NotFound(_))));
     }
 
     #[test]

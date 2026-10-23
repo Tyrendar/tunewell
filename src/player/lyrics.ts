@@ -121,3 +121,113 @@ export const lyricsMode = {
 export function useLyricsMode() {
   return useSyncExternalStore(lyricsMode.subscribe, lyricsMode.get);
 }
+
+/** Mirrors Rust Translation: one line per line asked for, and the language they were in. */
+export interface Translation {
+  lines: string[];
+  language: string | null;
+}
+
+/** Languages to translate into (Google's codes). */
+export const TRANSLATE_LANGUAGES = [
+  ["en", "English"], ["ar", "Arabic"], ["zh-CN", "Chinese"], ["nl", "Dutch"], ["fr", "French"], ["de", "German"],
+  ["hi", "Hindi"], ["id", "Indonesian"], ["it", "Italian"], ["ja", "Japanese"], ["ko", "Korean"], ["fa", "Persian"],
+  ["pl", "Polish"], ["pt", "Portuguese"], ["ru", "Russian"], ["es", "Spanish"], ["sv", "Swedish"], ["tr", "Turkish"],
+  ["uk", "Ukrainian"],
+] as const;
+
+/** "English" for "en" (the language's own code, or its name in the list above). */
+export function languageName(code: string): string {
+  const base = code.split("-")[0].toLowerCase();
+  return TRANSLATE_LANGUAGES.find(([c]) => c.split("-")[0].toLowerCase() === base)?.[1] ?? code;
+}
+
+/** Whether the lines are already in `target` (nothing to show under them). */
+export function sameLanguage(a: string | null, b: string): boolean {
+  return !!a && a.split("-")[0].toLowerCase() === b.split("-")[0].toLowerCase();
+}
+
+const translations = new Map<string, Promise<Translation>>();
+
+/** The lines translated into `target`, kept for the session per song, subtitles and language. */
+export function getTranslation(track: Pick<SourceTrack, "source" | "sourceId">, lyrics: Lyrics, target: string): Promise<Translation> {
+  const key = `${track.source}:${track.sourceId}:${lyrics.language ?? ""}:${target}`;
+  const found = translations.get(key);
+  if (found) return found;
+  const loading = invoke<Translation>("player_translate", { texts: lyrics.lines.map((l) => l.text), target }).catch((e) => {
+    translations.delete(key);
+    throw toSourceError(e);
+  });
+  translations.set(key, loading);
+  if (translations.size > MAX_KEPT) translations.delete(translations.keys().next().value!);
+  return loading;
+}
+
+export type TranslationState =
+  | { status: "off" }
+  | { status: "loading" }
+  | { status: "ready"; translation: Translation }
+  | { status: "error"; error: SourceError };
+
+/** The lyrics translated while translation is on. `retry` asks again. */
+export function useTranslation(track: SourceTrack, lyrics: Lyrics | null, target: string | null): [TranslationState, () => void] {
+  const [attempt, setAttempt] = useState(0);
+  const key = lyrics && target ? `${track.source}:${track.sourceId}:${lyrics.language ?? ""}:${target}:${attempt}` : "";
+  const [state, setState] = useState<{ key: string; value: TranslationState }>({ key: "", value: { status: "off" } });
+  useEffect(() => {
+    if (!key || !lyrics || !target) return;
+    let cancelled = false;
+    setState({ key, value: { status: "loading" } });
+    getTranslation(track, lyrics, target).then(
+      (translation) => !cancelled && setState({ key, value: { status: "ready", translation } }),
+      (error) => !cancelled && setState({ key, value: { status: "error", error: toSourceError(error) } }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- the key names the song, lines and language
+  if (!key) return [{ status: "off" }, () => {}];
+  return [state.key === key ? state.value : { status: "loading" }, () => setAttempt((a) => a + 1)];
+}
+
+/** Translation under each line: on or off, and into which language. Kept on this device. */
+const TRANSLATE_KEY = "tunewell.lyrics.translate";
+export interface TranslateChoice {
+  on: boolean;
+  target: string;
+}
+let translateChoice: TranslateChoice = readTranslateChoice();
+const translateListeners = new Set<() => void>();
+
+function readTranslateChoice(): TranslateChoice {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TRANSLATE_KEY) ?? "null");
+    if (saved && typeof saved.on === "boolean" && typeof saved.target === "string") return { on: saved.on, target: saved.target };
+  } catch {
+    // Unreadable or unavailable: the default.
+  }
+  return { on: false, target: "en" };
+}
+
+export const translateMode = {
+  get: () => translateChoice,
+  set(change: Partial<TranslateChoice>) {
+    translateChoice = { ...translateChoice, ...change };
+    try {
+      localStorage.setItem(TRANSLATE_KEY, JSON.stringify(translateChoice));
+    } catch {
+      // Storage unavailable: the choice lasts until the app closes.
+    }
+    translateListeners.forEach((l) => l());
+  },
+  subscribe(listener: () => void) {
+    translateListeners.add(listener);
+    return () => {
+      translateListeners.delete(listener);
+    };
+  },
+};
+
+export function useTranslateMode() {
+  return useSyncExternalStore(translateMode.subscribe, translateMode.get);
+}

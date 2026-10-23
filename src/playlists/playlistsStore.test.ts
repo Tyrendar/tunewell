@@ -3,13 +3,14 @@ import type { LibraryTrack } from "../library/types";
 import type { SourceTrack } from "../sources";
 import type { PlaylistsApi } from "./playlistsApi";
 import { createPlaylistsStore } from "./playlistsStore";
-import type { PlaylistDetail, PlaylistEntry, PlaylistSummary } from "./types";
+import { duplicateEntries, type PlaylistDetail, type PlaylistEntry, type PlaylistSummary } from "./types";
 
 const summary = (id: number, name: string, trackCount = 0): PlaylistSummary => ({
   id, name, createdAt: 1, updatedAt: 1, lastPlayedAt: null, trackCount, coverUrls: [],
 });
 const entry = (entryId: number, title: string): PlaylistEntry => ({
-  entryId, position: entryId - 1, addedAt: 1, track: { title, sourceId: title } as LibraryTrack,
+  // The same title is the same song.
+  entryId, position: entryId - 1, addedAt: 1, track: { id: title.charCodeAt(0), title, sourceId: title } as LibraryTrack,
 });
 const detail = (id: number, titles: string[]): PlaylistDetail => ({
   ...summary(id, `P${id}`, titles.length),
@@ -29,6 +30,8 @@ function fakeApi(overrides: Partial<PlaylistsApi> = {}) {
     removeEntry: async (e) => void calls.push(`remove ${e}`),
     moveEntry: async (e, p) => void calls.push(`move ${e} ${p}`),
     markPlayed: async (id) => void calls.push(`played ${id}`),
+    removeDuplicates: async (id) => (calls.push(`dedupe ${id}`), 1),
+    containing: async () => [],
     ...overrides,
   };
   return { api, calls };
@@ -37,6 +40,37 @@ const titles = (s: ReturnType<typeof createPlaylistsStore>) => s.getState().deta
 const boom = async () => {
   throw new Error("locked");
 };
+
+describe("duplicates", () => {
+  it("every copy after the first of a song is one", () => {
+    const list = detail(1, ["a", "b", "a", "c", "b", "a"]).entries;
+    expect([...duplicateEntries(list)]).toEqual([3, 5, 6]);
+    expect(duplicateEntries(detail(1, ["a", "b"]).entries).size).toBe(0);
+  });
+
+  it("removing them reloads the playlist and its summary", async () => {
+    let shown = ["a", "b", "a"];
+    const { api, calls } = fakeApi({ get: async (id) => ({ ...detail(id, shown), duplicates: shown.length === 3 ? 1 : 0 }) });
+    const store = createPlaylistsStore(api);
+    await store.loadList();
+    await store.loadDetail(1);
+    shown = ["a", "b"];
+    expect(await store.removeDuplicates(1)).toBe(1);
+    expect(calls).toContain("dedupe 1");
+    expect(titles(store)).toEqual(["a", "b"]);
+    expect(store.getState().list.playlists[0]).toMatchObject({ trackCount: 2, duplicates: 0 });
+    expect("entries" in store.getState().list.playlists[0]).toBe(false);
+  });
+
+  it("removing an entry updates the playlist's duplicate count", async () => {
+    const { api } = fakeApi({ get: async (id) => detail(id, ["a", "b", "a"]) });
+    const store = createPlaylistsStore(api);
+    await store.loadList();
+    await store.loadDetail(1);
+    await store.removeEntry(3);
+    expect(store.getState().list.playlists[0]).toMatchObject({ trackCount: 2, duplicates: 0 });
+  });
+});
 
 describe("playlists store", () => {
   it("loads the list and a playlist", async () => {

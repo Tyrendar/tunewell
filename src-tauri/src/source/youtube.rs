@@ -2,8 +2,8 @@
 //! This file knows how to start that service; it knows nothing about YouTube's APIs.
 
 use super::{
-    Album, ArtistPage, ChannelPage, ArtistSummary, ArtworkUrls, AudioStream, DiscoverFeed, ErrorCode, MusicSource, PlaylistPreview, PlaylistRead,
-    PlaylistReadStart, SearchAll, SearchResult, Service, Sidecar, SidecarConfig, SidecarError, SkipSegment, Lyrics, SourceError, SourceTrack, VideoStream,
+    Album, ArtistPage, ChannelPage, ChannelUploads, ArtistSummary, ArtworkUrls, AudioStream, DiscoverFeed, ErrorCode, MusicSource, PlaylistPreview, PlaylistRead,
+    PlaylistReadStart, SearchAll, SearchResult, Service, Sidecar, SidecarConfig, SidecarError, SkipSegment, Lyrics, SourceError, SourceTrack, Translation, VideoStream,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -172,13 +172,21 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
         Ok(album)
     }
 
-    fn get_channel(&self, channel_id: &str) -> Result<ChannelPage, SourceError> {
-        let mut page: ChannelPage = self.call("get_channel", json!({ "channel_id": channel_id.trim() }))?;
+    fn get_channel(&self, channel_id: &str, sort: &str) -> Result<ChannelPage, SourceError> {
+        let mut page: ChannelPage = self.call("get_channel", json!({ "channel_id": channel_id.trim(), "sort": sort }))?;
         page.artwork_url = self.large(page.artwork_url);
         for upload in &mut page.uploads {
             upload.track = self.with_artwork_sizes(upload.track.clone());
         }
         Ok(page)
+    }
+
+    fn channel_uploads(&self, channel_id: &str, name: &str, token: &str) -> Result<ChannelUploads, SourceError> {
+        let mut more: ChannelUploads = self.call("channel_uploads", json!({ "channel_id": channel_id.trim(), "name": name, "token": token }))?;
+        for upload in &mut more.uploads {
+            upload.track = self.with_artwork_sizes(upload.track.clone());
+        }
+        Ok(more)
     }
 
     fn open_stream(&self, source_id: &str, dest_dir: &Path, basename: &str) -> Result<AudioStream, SourceError> {
@@ -220,6 +228,11 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
     fn lyrics(&self, source_id: &str, language: Option<&str>) -> Result<Lyrics, SourceError> {
         // Subtitles need yt-dlp to read the video's page: give it the longer timeout.
         call(&self.service, "lyrics", json!({ "source_id": source_id.trim(), "language": language }), STREAM_TIMEOUT)
+    }
+
+    fn translate(&self, texts: &[String], target: &str) -> Result<Translation, SourceError> {
+        // Long subtitles go in several requests: the longer timeout.
+        call(&self.service, "translate", json!({ "texts": texts, "target": target }), STREAM_TIMEOUT)
     }
 
     fn open_video(&self, source_id: &str, work_dir: &Path) -> Result<VideoStream, SourceError> {
@@ -409,6 +422,14 @@ mod tests {
     const PREVIEW_CONTRACT: &str = include_str!("../../../contracts/playlist_preview.json");
     const CHANNEL_CONTRACT: &str = include_str!("../../../contracts/channel_page.json");
     const LYRICS_CONTRACT: &str = include_str!("../../../contracts/lyrics.json");
+    const TRANSLATION_CONTRACT: &str = include_str!("../../../contracts/translation.json");
+
+    #[test]
+    fn reads_the_python_translation_contract() {
+        let t: Translation = serde_json::from_str(TRANSLATION_CONTRACT).expect("Rust must read the translation Python writes");
+        assert_eq!(t.lines, vec!["I'm tired".to_string(), String::new(), "Come back".to_string()]);
+        assert_eq!(t.language.as_deref(), Some("de"));
+    }
 
     #[test]
     fn reads_the_python_lyrics_contract() {

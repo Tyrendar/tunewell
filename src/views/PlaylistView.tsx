@@ -9,6 +9,10 @@ import { formatRelative } from "../lib/format";
 import { toSourceTrack } from "../library/types";
 import { playerActions, usePlayerState } from "../player/usePlayer";
 import { playlistsStore, usePlaylistsState } from "../playlists/usePlaylists";
+import { duplicateEntries } from "../playlists/types";
+import { exclusions, useExclusions } from "../recommendations/exclusions";
+import { toast } from "../lib/toasts";
+import { errorMessage } from "../lib/errors";
 import { queue } from "../queue/useQueue";
 import { platform } from "../platform";
 import { DownloadButton, RemoveDownloadDialog } from "../components/playlists/DownloadButton";
@@ -30,8 +34,9 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
   const player = usePlayerState();
   const [selected, setSelected] = useState<string | null>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
-  const [dialog, setDialog] = useState<"rename" | "delete" | "uncache" | null>(null);
+  const [dialog, setDialog] = useState<"rename" | "delete" | "uncache" | "duplicates" | null>(null);
   const offlineState = useOffline();
+  const excluded = useExclusions().playlists.has(id);
 
   useEffect(() => {
     void playlistsStore.loadDetail(id);
@@ -47,6 +52,8 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
   const shownTracks = useMemo(() => tools.visible.map((r) => toSourceTrack(r.track)), [tools.visible]);
   const shownKeys = useMemo(() => tools.visible.map((r) => r.key), [tools.visible]);
   const seedTracks = useMemo(() => entries.map((e) => ({ ...toSourceTrack(e.track), playCount: e.track.playCount })), [entries]);
+  // Songs already earlier in the playlist: flagged, and removable in one go.
+  const repeats = useMemo(() => duplicateEntries(entries), [entries]);
   const totalMinutes = Math.round(entries.reduce((sum, e) => sum + (e.track.durationMs ?? 0), 0) / 60_000);
 
   const back = (
@@ -104,6 +111,15 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
               </span>
             )}
           </p>
+          {excluded && <p className="mt-1 text-sm text-muted">Excluded from your taste profile: its songs don't shape your recommendations.</p>}
+          {repeats.size > 0 && (
+            <p className="mt-1 text-sm text-brass">
+              {repeats.size === 1 ? "1 song is in here twice" : `${repeats.size} songs repeat an earlier one`} ·{" "}
+              <button type="button" onClick={() => setDialog("duplicates")} className="underline hover:text-text">
+                Remove duplicates
+              </button>
+            </p>
+          )}
           <div className={`mt-5 ${buttonRow} items-center gap-3`}>
             <button
               type="button"
@@ -179,6 +195,7 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
             // Reordering only in the playlist's own order, with every song listed.
             onMove={tools.canReorder ? (key, to) => void playlistsStore.moveEntry(entryByKey.get(key)!.entryId, to) : undefined}
             extras={[{ header: "Added", render: (_, i) => formatRelative(tools.visible[i].item.addedAt) }]}
+            badge={(_, i) => (repeats.has(tools.visible[i].item.entryId) ? "Duplicate" : null)}
             selectedId={selected}
             onSelect={setSelected}
             onActivate={(_, i) => {
@@ -213,9 +230,18 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
           onClose={() => setMenuAt(null)}
           actions={[
             { label: "Rename", onSelect: () => setDialog("rename") },
+            ...(repeats.size > 0 ? [{ label: "Remove duplicates", onSelect: () => setDialog("duplicates" as const) }] : []),
             ...(isKept(offlineState.kept, id) || tracks.some((t) => offlineState.downloaded.has(offlineKey(t)))
               ? [{ label: platform.hasOfflineDownloads ? "Remove download" : "Remove from cache", onSelect: () => setDialog("uncache" as const) }]
               : []),
+            {
+              label: excluded ? "Include in taste profile" : "Exclude from taste profile",
+              onSelect: () =>
+                void exclusions.setPlaylist(id, !excluded).then(
+                  () => toast.show(excluded ? `${playlist.name} counts for recommendations again` : `${playlist.name} won't shape your recommendations`),
+                  (e) => toast.show(`Couldn't change your taste profile: ${errorMessage(e)}`, "error"),
+                ),
+            },
             { label: "Delete playlist", onSelect: () => setDialog("delete") },
           ]}
         />
@@ -228,6 +254,20 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
           confirmLabel="Save"
           onClose={() => setDialog(null)}
           onSubmit={(name) => playlistsStore.rename(id, name)}
+        />
+      )}
+      {dialog === "duplicates" && (
+        <ConfirmDialog
+          title="Remove duplicates?"
+          message={`${repeats.size === 1 ? "The second copy" : `${repeats.size} repeated copies`} will be removed from "${playlist.name}". The first of each song stays where it is.`}
+          confirmLabel="Remove duplicates"
+          onClose={() => setDialog(null)}
+          onConfirm={() => {
+            playlistsStore.removeDuplicates(id).then(
+              (n) => toast.show(n === 1 ? "Removed 1 duplicate" : `Removed ${n} duplicates`),
+              (e) => toast.show(`Couldn't remove the duplicates: ${errorMessage(e)}`, "error"),
+            );
+          }}
         />
       )}
       {dialog === "uncache" && <RemoveDownloadDialog collection={id} name={playlist.name} onClose={() => setDialog(null)} />}

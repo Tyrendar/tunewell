@@ -1,10 +1,13 @@
 //! Listening signals for recommendations: one row per song with any sign of interest.
 //! Only actual listening counts (plays, completion, skips, favorites, playlist additions);
 //! whether a song happens to be cached says nothing about liking it and isn't used.
+//! Songs the person left out of their taste profile (one by one, or a whole playlist) come
+//! back marked `excluded`: the profile leaves them out and recommends nothing like them.
 
-use crate::db::models::Track;
+use crate::db::models::{NewTrack, Track};
 use crate::db::tracks::{map_track, TRACK_COLUMNS, TRACK_FIELDS, TRACK_FROM};
-use crate::db::{self, DbError};
+use crate::db::{self, atomic, tracks, DbError};
+use crate::source::SourceTrack;
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
@@ -32,6 +35,53 @@ pub struct TrackSignals {
     pub playlist_adds: i64,
     /// Times included by importing a playlist (a weaker signal).
     pub imported_adds: i64,
+    /// Left out of the taste profile (itself, or a playlist it's in).
+    pub excluded: bool,
+}
+
+/// What's left out of the taste profile.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exclusions {
+    pub playlist_ids: Vec<i64>,
+    /// Songs left out one by one, most recently first.
+    pub tracks: Vec<Track>,
+}
+
+pub fn exclusions(conn: &Connection) -> db::Result<Exclusions> {
+    let mut stmt = conn.prepare("SELECT id FROM playlists WHERE taste_excluded = 1 ORDER BY id")?;
+    let playlist_ids = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let sql = format!(
+        "SELECT {TRACK_FIELDS} FROM {TRACK_FROM} JOIN taste_excluded_tracks x ON x.track_id = t.id ORDER BY x.excluded_at DESC, t.id"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let tracks = stmt.query_map([], map_track)?.collect::<rusqlite::Result<_>>()?;
+    Ok(Exclusions { playlist_ids, tracks })
+}
+
+/// Leaves a song out of the taste profile (or takes it back in), saving its details if needed.
+pub fn set_track_excluded(conn: &Connection, track: &SourceTrack, excluded: bool, at: i64) -> db::Result<()> {
+    atomic(conn, |tx| {
+        let saved = tracks::upsert_track(tx, &NewTrack::from(track))?;
+        if excluded {
+            tx.execute(
+                "INSERT INTO taste_excluded_tracks (track_id, excluded_at) VALUES (?1, ?2)
+                 ON CONFLICT (track_id) DO UPDATE SET excluded_at = excluded.excluded_at",
+                params![saved.id, at],
+            )?;
+        } else {
+            tx.execute("DELETE FROM taste_excluded_tracks WHERE track_id = ?1", [saved.id])?;
+        }
+        Ok(())
+    })
+}
+
+/// Leaves a playlist's songs out of the taste profile (or takes them back in).
+pub fn set_playlist_excluded(conn: &Connection, playlist_id: i64, excluded: bool) -> db::Result<()> {
+    if conn.execute("UPDATE playlists SET taste_excluded = ?2 WHERE id = ?1", params![playlist_id, excluded])? == 0 {
+        return Err(DbError::NotFound("playlist"));
+    }
+    Ok(())
 }
 
 pub fn record_skip(conn: &Connection, track_id: i64, listened_ms: i64, at: i64) -> db::Result<()> {
@@ -58,10 +108,13 @@ pub fn signals(conn: &Connection, now: i64) -> db::Result<Vec<TrackSignals>> {
              (SELECT MAX(s.at) FROM skips s WHERE s.track_id = t.id) AS last_skip,
              EXISTS (SELECT 1 FROM favorites f WHERE f.track_id = t.id) AS favorite,
              (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.track_id = t.id AND pt.origin_id IS NULL) AS added,
-             (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.track_id = t.id AND pt.origin_id IS NOT NULL) AS imported
+             (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.track_id = t.id AND pt.origin_id IS NOT NULL) AS imported,
+             (EXISTS (SELECT 1 FROM taste_excluded_tracks x WHERE x.track_id = t.id)
+               OR EXISTS (SELECT 1 FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id
+                          WHERE pt.track_id = t.id AND p.taste_excluded = 1)) AS excluded
            FROM {TRACK_FROM}
          )
-         WHERE play_count > 0 OR skip_count > 0 OR favorite OR added > 0 OR imported > 0
+         WHERE play_count > 0 OR skip_count > 0 OR favorite OR added > 0 OR imported > 0 OR excluded
          ORDER BY play_count DESC, favorite DESC, added DESC
          LIMIT ?2"
     );
@@ -81,6 +134,7 @@ pub fn signals(conn: &Connection, now: i64) -> db::Result<Vec<TrackSignals>> {
             favorite: row.get(c + 6)?,
             playlist_adds: row.get(c + 7)?,
             imported_adds: row.get(c + 8)?,
+            excluded: row.get(c + 9)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -138,6 +192,38 @@ mod tests {
         })
         .unwrap();
         assert!(signals(&conn, 1).unwrap().is_empty(), "downloaded but never listened to: no signal");
+    }
+
+    #[test]
+    fn excluded_songs_and_playlists_are_marked_and_listed() {
+        let conn = test_conn();
+        let kept = song(&conn, "kept", 1);
+        let lullaby = song(&conn, "lullaby", 1);
+        favorites::add(&conn, kept).unwrap();
+        let kids = playlists::create(&conn, "Kids").unwrap();
+        playlists::add_track(&conn, kids.id, lullaby).unwrap();
+        set_playlist_excluded(&conn, kids.id, true).unwrap();
+        let one: SourceTrack = serde_json::from_value(serde_json::json!({
+            "source": "youtube", "sourceId": "never-heard", "title": "Baby Shark", "artist": "Pinkfong",
+            "album": null, "durationMs": null, "artworkUrl": null, "sourceUrl": null
+        }))
+        .unwrap();
+        set_track_excluded(&conn, &one, true, 7).unwrap();
+
+        let marked: Vec<(String, bool)> = signals(&conn, 10).unwrap().into_iter().map(|s| (s.track.source_id, s.excluded)).collect();
+        assert_eq!(marked.len(), 3, "an excluded song comes back even without listening");
+        assert!(marked.contains(&("kept".into(), false)));
+        assert!(marked.contains(&("lullaby".into(), true)));
+        assert!(marked.contains(&("never-heard".into(), true)));
+
+        let ex = exclusions(&conn).unwrap();
+        assert_eq!((ex.playlist_ids, ex.tracks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>()), (vec![kids.id], vec!["Baby Shark"]));
+
+        set_track_excluded(&conn, &one, false, 8).unwrap();
+        set_playlist_excluded(&conn, kids.id, false).unwrap();
+        assert!(signals(&conn, 10).unwrap().iter().all(|s| !s.excluded));
+        assert_eq!(exclusions(&conn).unwrap(), Exclusions { playlist_ids: vec![], tracks: vec![] });
+        assert!(matches!(set_playlist_excluded(&conn, 999, true), Err(DbError::NotFound(_))));
     }
 
     #[test]

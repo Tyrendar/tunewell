@@ -143,6 +143,7 @@ function PlaylistGrid({ onOpen, onOpenFavorites, onImport, onImportYouTube }: Pl
                   <p className="mt-3 truncate text-sm font-medium">{p.name}</p>
                   <p className="text-xs text-muted">
                     {p.trackCount} {p.trackCount === 1 ? "song" : "songs"}
+                    {!!p.duplicates && <span className="text-brass">{` · ${p.duplicates} ${p.duplicates === 1 ? "duplicate" : "duplicates"}`}</span>}
                   </p>
                 </button>
               </li>

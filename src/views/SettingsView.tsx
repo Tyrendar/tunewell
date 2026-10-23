@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ApplicationSettings } from "../components/settings/ApplicationSettings";
 import { PlaybackSettings } from "../components/settings/PlaybackSettings";
 import { StorageSettings } from "../components/settings/StorageSettings";
+import { TasteSettings } from "../components/settings/TasteSettings";
 import { TroubleshootingSettings } from "../components/settings/TroubleshootingSettings";
 import { PageHeader } from "../components/ui/PageHeader";
 import { platform } from "../platform";
@@ -25,6 +26,9 @@ export function SettingsView() {
       <div className="max-w-2xl space-y-10">
         <Section id="playback" title="Playback">
           <PlaybackSettings />
+        </Section>
+        <Section id="recommendations" title="Recommendations">
+          <TasteSettings />
         </Section>
         <Section id="storage" title="Storage">
           <StorageSettings />

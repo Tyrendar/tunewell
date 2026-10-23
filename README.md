@@ -16,24 +16,32 @@ YouTube interfaces and isn't distributed.
 - **Search** songs, artists, albums, playlists and channels (filters: All / Songs / Artists / Albums /
   Playlists / Channels), or paste a YouTube video, playlist or channel link.
 - **Artist pages:** popular songs, albums, singles & EPs, songs they appear on, similar artists.
-- **Channel pages** for any YouTube channel (podcasts, audiobooks, video essays, ...): latest
-  uploads, playable like songs. A video's channel name opens its channel page.
+  An album opens underneath on Windows, as its own page on Android.
+- **Channel pages** for any YouTube channel (podcasts, audiobooks, video essays, ...): all of its
+  uploads, newest to oldest, oldest to newest or most popular first, more loading as you scroll;
+  playable like songs. A video's channel name opens its channel page.
 - **Follow** artists and channels: new releases and uploads are checked in the background and
   shown first under *New releases* (artists and channels in separate lists), with a badge until
   you've seen them.
 - **Home:** recently played, plus recommendations built locally from your listening (plays,
   completion, skips, favorites, playlist additions): recommended for you, discover, rediscover,
-  new releases and trending.
+  new releases and trending. **Exclude from taste profile** (a song's or playlist's menu) leaves
+  it out: its listening doesn't count and nothing like it is recommended (Settings >
+  Recommendations lists what's left out, to take it back in).
 - **Library:** recently played, recently added and most played; **History** of every listen.
 - **Playlists:** create, rename, reorder (drag, or Alt+↑/↓ on Windows), search inside a
   playlist, sort (custom order, most listened, recently played, title; downloaded first/last
   on Android), and **recommended songs** at the bottom to add with one tap.
-  **Favorites** works like a playlist and is shown first among them.
+  **Favorites** works like a playlist and is shown first among them. Songs in a playlist twice
+  are marked **Duplicate** (and counted on the Playlists page); **Remove duplicates** keeps the
+  first of each. **Add to playlist** says which playlists have the song already, and adding it
+  to one of those again asks first (Add anyway / Cancel).
 - **Import** a public YouTube playlist (and update it later), or a Spotify playlist from an
   exported CSV file.
 - **Show video:** switch the playing song, podcast or video essay to its video and back at any
   time (player bar on Windows, full-screen player on Android). The audio keeps playing as it is;
   the video (at most 480p, muted) follows it and is streamed only while shown, never downloaded.
+  Small drifts are evened out by playing the video slightly faster or slower (no jumps).
 - **SponsorBlock:** sponsor reads, self-promotion, subscribe reminders and the non-music parts of
   music videos are skipped, as marked by SponsorBlock's community (only a 4-character hash prefix
   of the video id is sent). After a skip, **Play it** is offered for 2 seconds: it goes back to
@@ -44,6 +52,8 @@ YouTube interfaces and isn't distributed.
   (podcasts, talks, video essays, many music videos) the video's subtitles are shown instead:
   ones people wrote first, else YouTube's automatic captions in the original language, with a
   picker for the other subtitle languages. Works next to Show video (pictures and subtitles).
+  **Translate** shows each line's translation under it, in time with it (Google Translate, line
+  by line; English by default, other languages to pick).
 - **10 seconds back / forward** buttons in the player, and in Android's notification and
   lock-screen controls (Windows media controls get them too where Windows shows them).
 - **Queue:** play next, add to queue, reorder, shuffle and repeat. Shuffle plays every song once

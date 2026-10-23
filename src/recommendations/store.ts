@@ -38,6 +38,8 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
   const now = deps.now ?? Date.now;
   let state: RecommendationsState = { recs: null, loading: false, updating: false, error: null };
   let loaded = false;
+  /** Asked to refresh while already refreshing: once more when done (with the newer profile). */
+  let again = false;
   const listeners = new Set<() => void>();
   const set = (patch: Partial<RecommendationsState>) => {
     state = { ...state, ...patch };
@@ -45,7 +47,10 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
   };
 
   async function refresh() {
-    if (state.updating) return;
+    if (state.updating) {
+      again = true;
+      return;
+    }
     set({ updating: true, error: null });
     try {
       const profile = buildProfile(await deps.signals());
@@ -57,6 +62,24 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
     } finally {
       set({ updating: false, loading: false });
     }
+    if (again) {
+      again = false;
+      await refresh();
+    }
+  }
+
+  async function load() {
+    if (loaded) return;
+    loaded = true;
+    set({ loading: true });
+    let saved: Recommendations | null = null;
+    try {
+      saved = parseSaved(await deps.loadSaved());
+    } catch {
+      // Unreadable: rebuilt below.
+    }
+    set({ recs: saved, loading: !saved });
+    if (!saved || now() - saved.generatedAt > REFRESH_AFTER_MS) await refresh();
   }
 
   return {
@@ -68,20 +91,13 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
       };
     },
     /** Shows the saved set at once; rebuilds it in the background if missing or old. */
-    async load() {
-      if (loaded) return;
-      loaded = true;
-      set({ loading: true });
-      let saved: Recommendations | null = null;
-      try {
-        saved = parseSaved(await deps.loadSaved());
-      } catch {
-        // Unreadable: rebuilt below.
-      }
-      set({ recs: saved, loading: !saved });
-      if (!saved || now() - saved.generatedAt > REFRESH_AFTER_MS) await refresh();
-    },
+    load,
     refresh,
+    /** The taste profile changed (something was left out of it): a new set, whatever the saved one's age. */
+    async changed() {
+      if (!loaded) await load();
+      await refresh();
+    },
   };
 }
 

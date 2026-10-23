@@ -101,7 +101,7 @@ pub struct ChannelSummary {
     pub description: Option<String>,
 }
 
-/// A channel with its latest uploads, newest first.
+/// A channel with the first page of its uploads (newest, oldest or most popular first).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelPage {
@@ -111,6 +111,20 @@ pub struct ChannelPage {
     pub subscribers: Option<u64>,
     pub description: Option<String>,
     pub uploads: Vec<ChannelUpload>,
+    /// The order of `uploads`: "newest", "oldest" or "popular".
+    #[serde(default)]
+    pub sort: Option<String>,
+    /// Token for the next page of uploads; none at the end.
+    #[serde(default)]
+    pub more: Option<String>,
+}
+
+/// The next page of a channel's uploads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelUploads {
+    pub uploads: Vec<ChannelUpload>,
+    pub more: Option<String>,
 }
 
 /// One upload: a playable track, and when it was published (approximate; None if unknown).
@@ -282,6 +296,16 @@ pub struct SubtitleLanguage {
     pub auto: bool,
 }
 
+/// Lines translated one by one (each keeps its place, and so its time).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Translation {
+    /// One per line asked for, in order (blank lines stay blank).
+    pub lines: Vec<String>,
+    /// The language most lines were in; none when there was nothing to translate.
+    pub language: Option<String>,
+}
+
 /// A track's video, shown muted alongside the audio (nothing is downloaded).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -378,8 +402,14 @@ pub trait MusicSource: Send + Sync {
         Err(SourceError::new(ErrorCode::Unavailable, "this music source has no albums"))
     }
 
-    /// A channel's page with its latest uploads, by the source's channel id.
-    fn get_channel(&self, _channel_id: &str) -> Result<ChannelPage, SourceError> {
+    /// A channel's page with the first of its uploads in `sort` order ("newest", "oldest",
+    /// "popular"), by the source's channel id.
+    fn get_channel(&self, _channel_id: &str, _sort: &str) -> Result<ChannelPage, SourceError> {
+        Err(SourceError::new(ErrorCode::Unavailable, "this music source has no channels"))
+    }
+
+    /// More of a channel's uploads: `token` is the page before's `more`.
+    fn channel_uploads(&self, _channel_id: &str, _name: &str, _token: &str) -> Result<ChannelUploads, SourceError> {
         Err(SourceError::new(ErrorCode::Unavailable, "this music source has no channels"))
     }
 
@@ -443,6 +473,11 @@ pub trait MusicSource: Send + Sync {
     /// Lyrics, or the video's subtitles when there are none (`language`: those subtitles).
     fn lyrics(&self, _source_id: &str, _language: Option<&str>) -> Result<Lyrics, SourceError> {
         Err(SourceError::new(ErrorCode::NotFound, "this music source has no lyrics"))
+    }
+
+    /// Lines (of lyrics or subtitles) translated into `target`, one by one.
+    fn translate(&self, _texts: &[String], _target: &str) -> Result<Translation, SourceError> {
+        Err(SourceError::new(ErrorCode::Unavailable, "this music source can't translate"))
     }
 
     /// The track's video, to show alongside its audio. `work_dir` holds the source's own files.

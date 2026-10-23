@@ -18,6 +18,8 @@ export interface TrackSignals {
   favorite: boolean;
   playlistAdds: number;
   importedAdds: number;
+  /** Left out of the taste profile (itself, or a playlist it's in). */
+  excluded?: boolean;
 }
 
 export const WEIGHTS = {
@@ -66,6 +68,10 @@ export interface TasteProfile {
   dislikedArtists: Set<string>;
   /** Songs skipped more than played: never recommended. */
   dislikedTracks: Set<string>;
+  /** Songs left out of the taste profile: not counted, never recommended. */
+  excludedTracks: Set<string>;
+  /** Artists known only from excluded songs: nothing of theirs is recommended. */
+  excludedArtists: Set<string>;
   byKey: Map<string, ScoredTrack>;
 }
 
@@ -93,7 +99,10 @@ export function artistsOf(artistLine: string | null): string[] {
   return (artistLine ?? "").split(", ").map((a) => a.trim()).filter(Boolean);
 }
 
-export function buildProfile(signals: TrackSignals[]): TasteProfile {
+export function buildProfile(all: TrackSignals[]): TasteProfile {
+  // Excluded songs shape nothing: they're left out before anything is counted.
+  const signals = all.filter((s) => !s.excluded);
+  const excluded = all.filter((s) => s.excluded);
   const tracks = signals.map((s) => ({ key: trackKey(s.track), signals: s, score: trackScore(s) }));
   const artists = new Map<string, ArtistTaste>();
   for (const t of tracks) {
@@ -105,12 +114,19 @@ export function buildProfile(signals: TrackSignals[]): TasteProfile {
       artists.set(artistKey(name), a);
     });
   }
-  const all = [...artists.values()];
+  const known = [...artists.values()];
+  const liked = known.filter((a) => a.score > a.skipped);
+  const likedKeys = new Set(liked.map((a) => artistKey(a.name)));
   return {
     tracks: tracks.sort((a, b) => b.score - a.score),
-    artists: all.filter((a) => a.score > a.skipped).sort((a, b) => b.score - a.score),
-    dislikedArtists: new Set(all.filter((a) => a.skipped > 0 && a.skipped >= a.score).map((a) => artistKey(a.name))),
+    artists: liked.sort((a, b) => b.score - a.score),
+    dislikedArtists: new Set(known.filter((a) => a.skipped > 0 && a.skipped >= a.score).map((a) => artistKey(a.name))),
     dislikedTracks: new Set(tracks.filter((t) => t.signals.skips > t.signals.totalPlays).map((t) => t.key)),
+    excludedTracks: new Set(excluded.map((s) => trackKey(s.track))),
+    // An artist the person also likes elsewhere stays: only the excluded songs themselves go.
+    excludedArtists: new Set(
+      excluded.flatMap((s) => artistsOf(s.track.artistName).map(artistKey)).filter((a) => !likedKeys.has(a)),
+    ),
     byKey: new Map(tracks.map((t) => [t.key, t])),
   };
 }

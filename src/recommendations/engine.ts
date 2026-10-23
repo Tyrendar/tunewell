@@ -239,8 +239,14 @@ function showsWithoutPlay(key: string, profile: TasteProfile, shown: Record<stri
   return (shown[key] ?? []).filter((t) => t >= since && t > lastPlayed).length;
 }
 
+/** Not for recommending: disliked or excluded (the song, or an artist known only from excluded songs). */
+function unwanted(profile: TasteProfile, key: string, artists: string[]): boolean {
+  return profile.dislikedTracks.has(key) || profile.excludedTracks.has(key) ||
+    artists.some((a) => profile.dislikedArtists.has(a) || profile.excludedArtists.has(a));
+}
+
 function allowed(c: Candidate, profile: TasteProfile, shown: Record<string, number[]>): boolean {
-  if (profile.dislikedTracks.has(c.key) || profile.dislikedArtists.has(mainArtist(c.track))) return false;
+  if (unwanted(profile, c.key, [mainArtist(c.track)])) return false;
   const mine = profile.byKey.get(c.key)?.signals;
   if (mine && mine.skips > 0 && mine.totalPlays === 0) return false; // tried and skipped
   if (mine && (mine.recentPlays >= LIMITS.heavyRecentPlays || mine.totalPlays >= LIMITS.heavyTotalPlays)) return false;
@@ -324,7 +330,7 @@ function newReleases(profile: TasteProfile, pages: ArtistPage[], feed: DiscoverF
   const releases = (feed?.newReleases ?? [])
     .filter((r) => !listed.has(r.id))
     .map((r) => ({ ...r, artist: r.artistRefs?.map((a) => a.name).join(", ") ?? "" }))
-    .filter((r) => !artistsOf(r.artist).some((a) => profile.dislikedArtists.has(artistKey(a))))
+    .filter((r) => !artistsOf(r.artist).some((a) => profile.dislikedArtists.has(artistKey(a)) || profile.excludedArtists.has(artistKey(a))))
     // The person's own artists first; otherwise the source's order.
     .map((r, i) => ({ r, i, mine: artistsOf(r.artist).some((a) => affinity(a) > 0) ? 0 : 1 }))
     .sort((a, b) => a.mine - b.mine || a.i - b.i)
@@ -333,7 +339,7 @@ function newReleases(profile: TasteProfile, pages: ArtistPage[], feed: DiscoverF
   const seen = new Set<string>();
   const trending = [...(feed?.trending ?? []), ...(feed?.topSongs ?? [])]
     .filter((t) => !seen.has(trackKey(t)) && seen.add(trackKey(t)) !== undefined)
-    .filter((t) => !profile.dislikedArtists.has(mainArtist(t)))
+    .filter((t) => !unwanted(profile, trackKey(t), [mainArtist(t)]))
     .slice(0, SIZES.releases);
   return {
     fromYourArtists,
