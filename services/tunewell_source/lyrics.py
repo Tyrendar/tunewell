@@ -35,7 +35,7 @@ def read_info(source_id: str) -> dict[str, Any]:
     """The video's details from YouTube (subtitle lists included), without downloading anything."""
     import yt_dlp
 
-    from .audio import classify, node_runtime
+    from .audio import FAST_ARGS, classify, node_runtime
     from .ytdlp_log import YtDlpLogger
 
     options = {
@@ -49,9 +49,16 @@ def read_info(source_id: str) -> dict[str, Any]:
         "cachedir": False,
         "js_runtimes": node_runtime(),
     }
+    url = f"https://www.youtube.com/watch?v={source_id}"
+    # The fast client first (no JavaScript challenge; see audio.FAST_ARGS), then yt-dlp's usual ones.
+    try:
+        with yt_dlp.YoutubeDL({**options, "extractor_args": {"youtube": FAST_ARGS}}) as ydl:
+            return ydl.extract_info(url, download=False) or {}
+    except Exception as e:
+        print(f"lyrics: {source_id}: {classify(e)}; asking YouTube's other clients", file=sys.stderr)
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
-            return ydl.extract_info(f"https://www.youtube.com/watch?v={source_id}", download=False) or {}
+            return ydl.extract_info(url, download=False) or {}
     except Exception as e:
         raise classify(e) from e
 

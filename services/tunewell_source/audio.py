@@ -34,6 +34,14 @@ _LEGACY_STEM = re.compile(r"^[a-z]+-[A-Za-z0-9_-]{1,64}$")
 # Opus (best quality per byte), then AAC; both play in the app's web view.
 FORMAT = "bestaudio[acodec^=opus]/bestaudio[ext=m4a]/bestaudio"
 
+# The YouTube client asked first: visionos gives direct streams without a JavaScript
+# challenge. yt-dlp's own defaults (since 2026.10) start with a TV client whose challenge
+# takes a phone's QuickJS 15 seconds or more per song; they are the fallback.
+FAST_CLIENTS = ["visionos"]
+# Its extractor settings. The HLS playlist isn't used (only direct streams can play while
+# downloading), and fetching it costs 2-3 seconds per song.
+FAST_ARGS = {"player_client": FAST_CLIENTS, "skip": ["hls"]}
+
 # Substrings of YouTube's own refusal messages (yt-dlp passes them through).
 # Checked in priority order, because messages overlap: a captcha refusal starts
 # with "Video unavailable", and a private video's message mentions "sign in".
@@ -157,6 +165,7 @@ def build_options(
         # yt-dlp caches YouTube's player scripts; keep that cache next to the audio.
         "cachedir": os.path.join(dest_dir, ".yt-dlp-cache"),
         "js_runtimes": node_runtime(),
+        "extractor_args": {"youtube": FAST_ARGS},
     }
 
 
@@ -202,13 +211,20 @@ def tls_reachable(host: str, timeout: float = PROBE_TIMEOUT_SECONDS) -> bool:
 
 
 def order_by_reachability(urls: list[str], probe: Callable[[str], bool]) -> list[str]:
-    """Reachable servers first (keeping their order), then the rest. Probes run in parallel."""
+    """Reachable servers first (keeping their order), then the rest. Probes run in parallel;
+    a reachable primary server is used at once, without waiting for the others' probes."""
     if len(urls) < 2:
         return urls
     hosts = [urlparse(u).hostname or "" for u in urls]
-    with ThreadPoolExecutor(max_workers=len(urls)) as pool:
-        ok = list(pool.map(probe, hosts))
-    if not ok[0] and any(ok):
+    pool = ThreadPoolExecutor(max_workers=len(urls))
+    try:
+        probes = [pool.submit(probe, h) for h in hosts]
+        if probes[0].result():
+            return urls
+        ok = [False] + [p.result() for p in probes[1:]]
+    finally:
+        pool.shutdown(wait=False)
+    if any(ok):
         print(f"audio: {hosts[0]} unreachable, using fallback server", file=sys.stderr)
     return [u for u, good in zip(urls, ok) if good] + [u for u, good in zip(urls, ok) if not good]
 
@@ -265,11 +281,17 @@ class AudioFetcher:
         """Asks YouTube for the stream (audio, or what the session's format asks for) and orders servers by reachability."""
         url = f"{site}/watch?v={source_id}"
         try:
-            info = ydl.extract_info(url, download=False)
-        except Exception as e:
-            raise classify(e) from e
-        if not isinstance(info, dict):
-            raise SourceError("YouTube returned no stream information")
+            info = _extract(ydl, url)
+            if not _direct(info):
+                raise SourceError("no direct stream")
+        except SourceError as e:
+            # The fast client failed or only offered a segmented stream: ask yt-dlp's
+            # usual clients (slower, but they play what the fast one can't).
+            if not _fast_clients(ydl):
+                raise
+            print(f"audio: {source_id}: {e}; asking YouTube's other clients", file=sys.stderr)
+            ydl.params["extractor_args"] = {k: v for k, v in ydl.params["extractor_args"].items() if k != "youtube"}
+            info = _extract(ydl, url)
         stream_url = _selected_url(info)
         candidates = candidate_urls(stream_url) if stream_url else []
         # With a proxy configured, raw probes would bypass it; just try servers in order.
@@ -321,6 +343,28 @@ class AudioFetcher:
             "sizeBytes": os.path.getsize(path),
             "durationMs": resolved.duration_ms,
         }
+
+
+def _extract(ydl: Any, url: str) -> dict:
+    try:
+        info = ydl.extract_info(url, download=False)
+    except Exception as e:
+        raise classify(e) from e
+    if not isinstance(info, dict):
+        raise SourceError("YouTube returned no stream information")
+    return info
+
+
+def _direct(info: dict) -> bool:
+    """True if every selected stream is a plain download (not HLS/DASH segments): only those
+    have a known size, so playback can start while they download."""
+    formats = info.get("requested_formats") or [info]
+    return all(not isinstance(f, dict) or f.get("protocol", "https") in ("https", "http") for f in formats)
+
+
+def _fast_clients(ydl: Any) -> bool:
+    params = getattr(ydl, "params", None)
+    return isinstance(params, dict) and (params.get("extractor_args") or {}).get("youtube") == FAST_ARGS
 
 
 def _size(info: dict, url: str | None) -> int | None:

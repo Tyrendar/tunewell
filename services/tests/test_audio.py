@@ -12,7 +12,7 @@ from yt_dlp.networking.exceptions import HTTPError, TransportError
 from yt_dlp.utils import DownloadError, ExtractorError, GeoRestrictedError
 
 from tunewell_source import audio
-from tunewell_source.audio import FORMAT, AudioFetcher, candidate_urls, classify, order_by_reachability, repoint
+from tunewell_source.audio import FAST_CLIENTS, FORMAT, AudioFetcher, candidate_urls, classify, order_by_reachability, repoint
 from tunewell_source.errors import Blocked, InvalidRequest, NetworkError, NotFound, SourceError
 
 VIDEO_ID = "rU9wbh7xWhY"
@@ -27,8 +27,12 @@ class FakeYDL:
     """Mimics YoutubeDL's two-phase use: extract_info(download=False), then process_ie_result.
     `failing_hosts` simulate servers that stall during the download."""
 
-    def __init__(self, options, ext="webm", content=b"OggS fake opus", error=None, failing_hosts=(), proxies=None):
+    def __init__(self, options, ext="webm", content=b"OggS fake opus", error=None, failing_hosts=(), proxies=None,
+                 fast_error=None, fast_protocol="https"):
         self.options, self.ext, self.content, self.error = options, ext, content, error
+        self.params = options
+        # How the fast client (visionos) answers, and which clients each request asked.
+        self.fast_error, self.fast_protocol, self.clients = fast_error, fast_protocol, []
         self.failing_hosts = set(failing_hosts)
         self.proxies = proxies or {}
         self.urls, self.downloaded_from = [], []
@@ -42,11 +46,16 @@ class FakeYDL:
     def extract_info(self, url, download):
         assert download is False, "the fetcher resolves first, then downloads"
         self.urls.append(url)
+        clients = self.params.get("extractor_args", {}).get("youtube", {}).get("player_client")
+        self.clients.append(clients)
+        fast = clients == FAST_CLIENTS
         if self.error:
             raise self.error
+        if fast and self.fast_error:
+            raise self.fast_error
         formats = [{"format_id": "251", "url": PRIMARY, "ext": self.ext}, {"format_id": "140", "url": PRIMARY + "&itag=140"}]
         return {"id": VIDEO_ID, "ext": self.ext, "acodec": "opus", "duration": 263, "url": PRIMARY, "format_id": "251",
-                "formats": formats}
+                "formats": formats, "protocol": self.fast_protocol if fast else "https"}
 
     def prepare_filename(self, info):
         return self.options["outtmpl"]["default"].replace("%(ext)s", info.get("ext") or self.ext)
@@ -107,6 +116,21 @@ class FetchTests(unittest.TestCase):
         self.assertNotIn("postprocessors", options, "no FFmpeg conversion")
         self.assertNotIn("cookiefile", options, "never uses cookies unless opted in")
         self.assertNotIn("cookiesfrombrowser", options)
+
+    def test_asks_the_fast_client_only_when_it_works(self):
+        self.fetcher().fetch_audio(VIDEO_ID, self.dir, "youtube-x")
+        self.assertEqual(self.made[0].clients, [FAST_CLIENTS])
+
+    def test_falls_back_to_the_usual_clients(self):
+        for kwargs in [
+            {"fast_error": wrapped(ExtractorError("[youtube] x: This video is unavailable", expected=True))},
+            {"fast_protocol": "m3u8_native"},  # segments only: no size, so no playing while downloading
+        ]:
+            with self.subTest(kwargs=kwargs):
+                self.made = []
+                result = self.fetcher(**kwargs).fetch_audio(VIDEO_ID, self.dir, "youtube-x")
+                self.assertEqual(self.made[0].clients, [FAST_CLIENTS, None])
+                self.assertTrue(os.path.isfile(result["path"]))
 
     def test_empty_download_is_an_error(self):
         with self.assertRaises(SourceError):
@@ -229,6 +253,22 @@ class ServerSelectionTests(unittest.TestCase):
         urls = ["https://a/x", "https://b/x", "https://c/x"]
         self.assertEqual(order_by_reachability(urls, lambda h: h != "a"), ["https://b/x", "https://c/x", "https://a/x"])
         self.assertEqual(order_by_reachability(urls, lambda h: False), urls, "nothing reachable: keep order")
+
+    def test_a_reachable_primary_does_not_wait_for_the_other_probes(self):
+        import threading
+        release = threading.Event()
+
+        def probe(host):
+            if host != "a":
+                release.wait(5)  # a slow fallback server
+            return True
+
+        urls = ["https://a/x", "https://b/x"]
+        try:
+            self.assertEqual(order_by_reachability(urls, probe), urls)
+            self.assertFalse(release.is_set(), "returned before the slow probe finished")
+        finally:
+            release.set()
 
     def test_repoint_matches_host_and_port_together(self):
         info = {"url": "http://h:1/v", "formats": [{"url": "http://h:1/v"}, {"url": "http://h:2/v"}]}

@@ -6,7 +6,12 @@ from pathlib import Path
 from ytmusicapi.models.lyrics import LyricLine
 
 from tunewell_source.errors import InvalidRequest, NetworkError, NotFound
-from tunewell_source.lyrics import Lyrics, default_track, parse_json3, subtitle_tracks
+from unittest import mock
+
+from yt_dlp.utils import DownloadError
+
+from tunewell_source.audio import FAST_CLIENTS
+from tunewell_source.lyrics import Lyrics, default_track, parse_json3, read_info, subtitle_tracks
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
 SONG = "nbCOAPR33ME"
@@ -157,6 +162,40 @@ class SubtitleTests(unittest.TestCase):
         ])
         with self.assertRaises(ValueError):
             parse_json3([])
+
+
+class ReadInfoTests(unittest.TestCase):
+    """Subtitle lists come from the fast YouTube client, or yt-dlp's usual ones if it fails."""
+
+    def run_with(self, fast_fails):
+        asked = []
+
+        class FakeYDL:
+            def __init__(self, options):
+                self.clients = options.get("extractor_args", {}).get("youtube", {}).get("player_client")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def extract_info(self, url, download):
+                asked.append(self.clients)
+                if self.clients == FAST_CLIENTS and fast_fails:
+                    raise DownloadError("ERROR: [youtube] x: This video is unavailable")
+                return {"id": "x", "subtitles": {"en": []}}
+
+        with mock.patch("yt_dlp.YoutubeDL", FakeYDL):
+            return read_info("abcdefghijk"), asked
+
+    def test_fast_client_first(self):
+        info, asked = self.run_with(fast_fails=False)
+        self.assertEqual((info["subtitles"], asked), ({"en": []}, [FAST_CLIENTS]))
+
+    def test_falls_back_when_the_fast_client_fails(self):
+        info, asked = self.run_with(fast_fails=True)
+        self.assertEqual((info["subtitles"], asked), ({"en": []}, [FAST_CLIENTS, None]))
 
 
 class ContractTests(unittest.TestCase):
