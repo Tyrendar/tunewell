@@ -240,6 +240,7 @@ export function PlaylistView({ id, onBack }: PlaylistViewProps) {
         <TrackMenu
           at={menuAt}
           label="Playlist options"
+          title={playlist.name}
           onClose={() => setMenuAt(null)}
           actions={[
             { label: "Rename", onSelect: () => setDialog("rename") },

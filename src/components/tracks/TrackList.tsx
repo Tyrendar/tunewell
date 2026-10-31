@@ -66,6 +66,8 @@ if (typeof document !== "undefined") {
  * A list of tracks as a listbox: click or arrow keys select (Home/End jump),
  * Enter/double-click plays, ⋯ or right-click opens the track menu.
  * Focus stays on the list; aria-activedescendant points at the selected row.
+ * Phones: a tap plays, ⋯ or a long press opens the menu (a bottom sheet); nothing is
+ * selected and the list never takes focus (that would close the keyboard mid-tap).
  */
 export function TrackList({
   tracks: results,
@@ -180,7 +182,7 @@ export function TrackList({
         role="listbox"
         aria-label={label}
         aria-busy={stale}
-        tabIndex={0}
+        tabIndex={touch ? undefined : 0}
         aria-activedescendant={selectedId ? optionId(selectedId) : undefined}
         onKeyDown={onKeyDown}
         // Keyboard users who Tab into the list start on the first row. Focus also comes from
@@ -193,7 +195,8 @@ export function TrackList({
       >
         {results.map((r, i) => {
           const rowKey = keyAt(i);
-          const selected = rowKey === selectedId;
+          // Phones select nothing; the row whose menu is open is shown as chosen.
+          const selected = touch ? menu?.key === rowKey : rowKey === selectedId;
           const current = r.sourceId === currentId;
           return (
             <div
@@ -213,12 +216,14 @@ export function TrackList({
               onClick={() => (touch ? onActivate(r, i) : onSelect(rowKey))}
               onDoubleClick={() => onActivate(r, i)}
               onContextMenu={(e) => {
+                // Right-click, or a long press on a phone.
                 e.preventDefault();
-                onSelect(rowKey);
+                if (!touch) onSelect(rowKey);
                 setMenu({ result: r, index: i, key: rowKey, at: { x: e.clientX, y: e.clientY } });
               }}
               // Off-screen rows skip layout and painting (big playlists scroll smoothly).
               className={`${row} group relative cursor-default rounded-md py-2 text-sm transition-colors
+                ${touch ? "select-none [-webkit-touch-callout:none] active:bg-raised/60" : ""}
                 [content-visibility:auto] [contain-intrinsic-size:auto_56px]
                 ${dragKey === rowKey ? "opacity-40" : ""}
                 ${selected ? "bg-raised" : "hover:bg-raised/50"}`}
@@ -289,7 +294,7 @@ export function TrackList({
                 aria-label={`More options for ${r.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onSelect(rowKey);
+                  if (!touch) onSelect(rowKey);
                   const box = e.currentTarget.getBoundingClientRect();
                   setMenu({ result: r, index: i, key: rowKey, at: { x: box.right - 176, y: box.bottom + 4 } });
                 }}
@@ -307,13 +312,15 @@ export function TrackList({
         <TrackMenu
           at={menu.at}
           label={`Options for ${menu.result.title}`}
+          title={menu.result.title}
+          subtitle={menu.result.artist}
           actions={[
             ...menuActions(menu.result, menu.index),
             ...songActions(menu.result, { navigate, downloaded: offlineState.downloaded.has(offlineKey(menu.result)) }),
           ]}
           onClose={() => {
             setMenu(null);
-            ref.current?.focus({ preventScroll: true });
+            if (!touch) ref.current?.focus({ preventScroll: true });
           }}
         />
       )}

@@ -77,7 +77,16 @@ export function MobileShell({ active, onNavigate, mainRef, children }: MobileShe
   return (
     <div className="flex h-full flex-col">
       {/* Pages never scroll sideways on a phone (carousels scroll inside themselves). */}
-      <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-6 pt-5">
+      <main
+        ref={mainRef}
+        // Scrolling the page puts the keyboard away (as in other apps): what's under the finger
+        // then stops moving as the keyboard closes, and the results are all in view.
+        onTouchMove={(e) => {
+          const active = document.activeElement;
+          if ((active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && e.target !== active) active.blur();
+        }}
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-6 pt-5"
+      >
         {children}
       </main>
       <MiniPlayer onOpen={() => setNowPlayingOpen(true)} />
@@ -345,6 +354,8 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
         <TrackMenu
           at={menuAt}
           label={`Options for ${s.track.title}`}
+          title={s.track.title}
+          subtitle={s.track.artist}
           onClose={() => setMenuAt(null)}
           // The same as a song's ⋯ in a list; Go to an artist leaves the player for their page.
           actions={songActions(s.track, {
