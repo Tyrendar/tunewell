@@ -945,9 +945,9 @@ pub fn system_now_playing(app: AppHandle, text: Option<String>) {
 /// State keys the UI may save between runs.
 #[cfg(not(target_os = "android"))]
 const STATE_KEYS: &[&str] = &["playback", "recommendations", "following"];
-/// Android also keeps its equalizer and sound effects settings.
+/// Android also keeps its equalizer, sound effects and shuffle settings.
 #[cfg(target_os = "android")]
-const STATE_KEYS: &[&str] = &["playback", "recommendations", "following", "eq", "sound"];
+const STATE_KEYS: &[&str] = &["playback", "recommendations", "following", "eq", "sound", "shuffle"];
 
 #[tauri::command]
 pub async fn state_get(app: AppHandle, key: String) -> Result<Option<serde_json::Value>, CommandError> {

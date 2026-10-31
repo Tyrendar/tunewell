@@ -37,6 +37,8 @@ import { videoMode, useVideoMode } from "../../player/video";
 import { VideoView } from "../player/VideoView";
 import { lyricsMode, useLyricsMode } from "../../player/lyrics";
 import { LyricsView } from "../player/LyricsView";
+import { ShuffleModeSheet } from "../player/ShuffleModeSheet";
+import { MODE_INFO } from "../../queue/shuffle/settings";
 import { Slider } from "../ui/Slider";
 
 const byId = (id: ViewId) => [...PRIMARY_NAV, ...LIBRARY_NAV, ...FOOTER_NAV].find((n) => n.id === id)!;
@@ -264,6 +266,8 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
   // What the sound effects are doing ("Slowed + reverb"), or null when off.
   const sound = describeSound(useSoundFx());
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const [modePicker, setModePicker] = useState(false);
+  const shuffleName = q.shuffle && q.shuffleState ? MODE_INFO[q.shuffleState.mode].name : null;
 
   return (
     <div role="dialog" aria-label="Now playing" className="fixed inset-0 z-40 flex flex-col bg-ink px-6 pb-8 pt-3">
@@ -397,9 +401,14 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
       <div className="mt-4 flex items-center justify-between">
         <button
           type="button"
-          aria-label={q.shuffle ? "Shuffle: on" : "Shuffle: off"}
+          aria-label={q.shuffle ? `Shuffle: on${shuffleName ? ` (${shuffleName})` : ""}` : "Shuffle: off"}
           aria-pressed={q.shuffle}
           onClick={queue.toggleShuffle}
+          // A long press picks how shuffle orders songs.
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setModePicker(true);
+          }}
           className={`inline-flex h-11 w-11 shrink-0 items-center justify-center ${q.shuffle ? "text-brass" : "text-muted"}`}
         >
           <ShuffleIcon size={22} />
@@ -428,6 +437,13 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
           {q.repeat === "track" && <span className="absolute right-0.5 top-1 text-[11px] font-bold leading-none">1</span>}
         </button>
       </div>
+      {/* Which shuffle is on; tapping it picks another. */}
+      {shuffleName && (
+        <button type="button" onClick={() => setModePicker(true)} className="mx-auto -mb-3 mt-1 min-h-11 px-4 text-sm text-muted">
+          {shuffleName} shuffle
+        </button>
+      )}
+      {modePicker && <ShuffleModeSheet onClose={() => setModePicker(false)} />}
     </div>
   );
 }

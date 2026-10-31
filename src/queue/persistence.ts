@@ -1,6 +1,7 @@
 import type { PlayerState } from "../player/types";
 import type { SourceTrack } from "../sources";
 import type { QueueSnapshot } from "./QueueController";
+import { SHUFFLE_MODES, type ShuffleState } from "./shuffle/engine";
 
 /** What's saved between runs. */
 export interface SavedPlayback {
@@ -86,6 +87,7 @@ export function parseSaved(value: unknown): SavedPlayback | null {
   if (!v || v.version !== 1 || !q || !Array.isArray(q.tracks) || !q.tracks.every(isTrack)) return null;
   if (typeof q.index !== "number" || typeof q.shuffle !== "boolean") return null;
   if (!["off", "queue", "track"].includes(q.repeat as string)) return null;
+  const shuffleState = parseShuffleState(q.shuffleState);
   return {
     version: 1,
     queue: {
@@ -95,9 +97,18 @@ export function parseSaved(value: unknown): SavedPlayback | null {
       repeat: q.repeat,
       unshuffledOrder: Array.isArray(q.unshuffledOrder) ? q.unshuffledOrder.filter((n) => Number.isInteger(n)) : [],
       queued: Array.isArray(q.queued) ? q.queued.filter((n) => Number.isInteger(n)) : [],
+      ...(shuffleState && { shuffleState }),
     },
     positionSec: typeof v.positionSec === "number" && v.positionSec > 0 ? v.positionSec : 0,
   };
+}
+
+/** The shuffle engine's saved mode, seed and round; anything odd is dropped (the queue then carries on as Classic). */
+function parseShuffleState(v: unknown): ShuffleState | null {
+  const s = v as Partial<ShuffleState> | null;
+  if (!s || !SHUFFLE_MODES.includes(s.mode as ShuffleState["mode"])) return null;
+  if (!Number.isInteger(s.seed) || !Number.isInteger(s.cycle) || s.seed! < 0 || s.cycle! < 0) return null;
+  return { mode: s.mode!, seed: s.seed!, cycle: s.cycle! };
 }
 
 /** Puts a saved queue back, with the current song shown at its position (not loaded). */

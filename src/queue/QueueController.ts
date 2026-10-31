@@ -1,6 +1,7 @@
 import type { SourceTrack } from "../sources";
 import type { PlayerStatus } from "../player/types";
 import * as Q from "./queue";
+import { newSeed, shufflerFor, type ShuffleMode, type ShuffleState } from "./shuffle/engine";
 
 /** What the controller needs from the player. */
 export interface QueuePlayer {
@@ -21,6 +22,13 @@ export interface QueueSnapshot {
   unshuffledOrder: number[];
   /** The songs you added (Add to queue, Play next), as positions into `tracks`. */
   queued?: number[];
+  /** Android's shuffle engine: mode, seed and round. */
+  shuffleState?: ShuffleState;
+}
+
+/** Android: the shuffle engine orders songs, in the mode chosen in the shuffle settings. */
+export interface ShuffleEngine {
+  mode(): ShuffleMode;
 }
 
 /** Previous restarts the current song when you're further in than this. */
@@ -43,6 +51,8 @@ export class QueueController {
     private readonly random: () => number = Math.random,
     /** When a song was last heard, if recently: shuffle plays songs you haven't heard first. */
     private readonly lastHeard?: Q.LastHeard,
+    /** Android's shuffle engine; without it (desktop) shuffle works as it always has. */
+    private readonly engine?: ShuffleEngine,
   ) {
     player.onEnded(() => this.step(true));
   }
@@ -77,6 +87,7 @@ export class QueueController {
       repeat: this.state.repeat,
       unshuffledOrder: this.state.unshuffledOrder.map((uid) => uids.indexOf(uid)).filter((i) => i >= 0),
       queued: this.state.items.flatMap((item, i) => (item.queued ? [i] : [])),
+      ...(this.state.shuffleState && { shuffleState: this.state.shuffleState }),
     };
   };
 
@@ -93,6 +104,8 @@ export class QueueController {
         shuffle: saved.shuffle,
         repeat: saved.repeat,
         unshuffledOrder: saved.shuffle ? saved.unshuffledOrder.filter((i) => items[i]).map((i) => items[i].uid) : [],
+        // A queue saved before the engine existed carries on as Classic.
+        ...(this.engine && saved.shuffle && { shuffleState: saved.shuffleState ?? { mode: "classic", seed: newSeed(this.random), cycle: 0 } }),
       },
       false,
     );
@@ -119,9 +132,12 @@ export class QueueController {
     if (options.shuffle !== undefined && options.shuffle !== state.shuffle) {
       state = { ...state, shuffle: options.shuffle, unshuffledOrder: [] };
     }
+    // A new list starts a new shuffle (new seed, first round).
+    const shuffleState = state.shuffle ? this.freshShuffle() : undefined;
     const start = options.start ?? (options.shuffle ? null : 0);
     this.chosenDirectly = false;
-    this.commit(Q.playList(state, tracks.map((t) => this.item(t)), start, this.random, this.lastHeard), true);
+    const next = Q.playList(state, tracks.map((t) => this.item(t)), start, this.random, this.lastHeard, this.shufflerOf(shuffleState));
+    this.commit(this.withShuffleState(next, shuffleState), true);
   };
 
   addAllToQueue = (tracks: SourceTrack[]) => {
@@ -142,7 +158,23 @@ export class QueueController {
   /** Removes only the songs you added; the list being played stays. */
   clearQueued = () => this.commit(Q.clearQueued(this.state), false);
   toggleShuffle = () => this.setShuffle(!this.state.shuffle);
-  setShuffle = (on: boolean) => this.commit(Q.setShuffle(this.state, on, this.random, this.lastHeard), false);
+  setShuffle = (on: boolean) => {
+    if (on === this.state.shuffle) return;
+    const shuffleState = on ? this.freshShuffle() : undefined;
+    const next = Q.setShuffle(this.state, on, this.random, this.lastHeard, this.shufflerOf(shuffleState));
+    this.commit(this.withShuffleState(next, shuffleState), false);
+  };
+  /**
+   * The shuffle mode was changed (Android): "up next" is ordered again in it. The songs you
+   * added stay first, in your order, and what has played stays as it was.
+   */
+  reshuffle = () => {
+    if (!this.engine || !this.state.shuffle) return;
+    const shuffleState = this.freshShuffle();
+    const unshuffled = Q.setShuffle(this.state, false);
+    const next = Q.setShuffle(unshuffled, true, this.random, this.lastHeard, this.shufflerOf(shuffleState));
+    this.commit(this.withShuffleState(next, shuffleState), false);
+  };
   cycleRepeat = () => this.commit(Q.cycleRepeat(this.state), false);
   setRepeat = (mode: Q.RepeatMode) => {
     if (mode !== this.state.repeat) this.commit({ ...this.state, repeat: mode }, false);
@@ -164,7 +196,16 @@ export class QueueController {
     let { state, action } = Q.advance(this.state, auto);
     // Repeating a shuffled queue: a new order for the next round, what was just heard last.
     if (action === "play" && state.shuffle && state.index === 0 && this.state.index === this.state.items.length - 1) {
-      state = { ...state, items: Q.shuffleFresh(state.items, this.random, this.lastHeard) };
+      const round = this.state.shuffleState;
+      if (this.engine && round) {
+        // The engine's next round: the same seed, one round on. The song just heard waits until the end.
+        const shuffleState = { ...round, cycle: round.cycle + 1 };
+        const last = state.items[state.items.length - 1];
+        const ordered = shufflerFor(shuffleState)(state.items.slice(0, -1), [last]);
+        state = { ...state, items: [...ordered, last], shuffleState };
+      } else {
+        state = { ...state, items: Q.shuffleFresh(state.items, this.random, this.lastHeard) };
+      }
     }
     if (action === "play") this.chosenDirectly = false;
     if (action === "play") this.commit(state, true);
@@ -178,6 +219,21 @@ export class QueueController {
     this.listeners.forEach((l) => l());
     const item = Q.current(next);
     if (loadCurrent && item) void this.player.load(item.track);
+  }
+
+  /** A new shuffle in the engine's current mode (undefined without the engine). */
+  private freshShuffle(): ShuffleState | undefined {
+    return this.engine ? { mode: this.engine.mode(), seed: newSeed(this.random), cycle: 0 } : undefined;
+  }
+
+  private shufflerOf(shuffleState: ShuffleState | undefined): Q.Shuffler | undefined {
+    return shuffleState ? shufflerFor(shuffleState) : undefined;
+  }
+
+  private withShuffleState(s: Q.QueueState, shuffleState: ShuffleState | undefined): Q.QueueState {
+    if (!this.engine) return s;
+    const { shuffleState: _old, ...rest } = s;
+    return s.shuffle && shuffleState ? { ...rest, shuffleState } : s.shuffle ? s : rest;
   }
 
   private item(track: SourceTrack): Q.QueueItem {

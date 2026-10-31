@@ -1,4 +1,5 @@
 import type { SourceTrack } from "../sources";
+import type { ShuffleState } from "./shuffle/engine";
 
 /**
  * The play queue as one ordered list with a cursor:
@@ -34,7 +35,15 @@ export interface QueueState {
   repeat: RepeatMode;
   /** While shuffled: item order before shuffling (uids), to restore when shuffle is turned off. */
   unshuffledOrder: string[];
+  /** Android's shuffle engine: its mode, seed and round (absent on desktop, which shuffles as before). */
+  shuffleState?: ShuffleState;
 }
+
+/**
+ * Orders songs for shuffle: `list` in a new order; `before` is what plays ahead of them
+ * (the current song), so its second copy can wait until the end.
+ */
+export type Shuffler = (list: QueueItem[], before: QueueItem[]) => QueueItem[];
 
 export const EMPTY_QUEUE: QueueState = { items: [], index: -1, shuffle: false, repeat: "off", unshuffledOrder: [] };
 
@@ -90,6 +99,7 @@ export function playList(
   start: number | null = 0,
   random: () => number = Math.random,
   lastHeard?: LastHeard,
+  shuffler: Shuffler = (l, b) => shuffleFresh(l, random, lastHeard, b),
 ): QueueState {
   if (list.length === 0) return s;
   const first = clamp(start ?? 0, 0, list.length - 1);
@@ -97,8 +107,8 @@ export function playList(
   const ordered = !s.shuffle
     ? list.slice(first)
     : start === null
-      ? shuffleFresh(list, random, lastHeard)
-      : [list[first], ...shuffleFresh([...list.slice(0, first), ...list.slice(first + 1)], random, lastHeard, [list[first]])];
+      ? shuffler(list, [])
+      : [list[first], ...shuffler([...list.slice(0, first), ...list.slice(first + 1)], [list[first]])];
   const added = queuedNext(s);
   return {
     ...s,
@@ -167,14 +177,20 @@ export function clearUpcoming(s: QueueState): QueueState {
 }
 
 /** Shuffle "up next" (on), or restore its original order (off). The songs you added stay first, in your order. */
-export function setShuffle(s: QueueState, on: boolean, random: () => number = Math.random, lastHeard?: LastHeard): QueueState {
+export function setShuffle(
+  s: QueueState,
+  on: boolean,
+  random: () => number = Math.random,
+  lastHeard?: LastHeard,
+  shuffler: Shuffler = (l, b) => shuffleFresh(l, random, lastHeard, b),
+): QueueState {
   if (on === s.shuffle) return s;
   const yours = queuedNext(s);
   const head = [...(s.index < 0 ? [] : s.items.slice(0, s.index + 1)), ...yours];
   const next = upcoming(s).slice(yours.length);
   if (on) {
     const playing = current(s);
-    const items = [...head, ...shuffleFresh(next, random, lastHeard, playing ? [playing] : [])];
+    const items = [...head, ...shuffler(next, playing ? [playing] : [])];
     return { ...s, shuffle: true, items, unshuffledOrder: s.items.map((i) => i.uid) };
   }
   // Original order for items that existed before shuffling; items added since keep their relative order at the end.
