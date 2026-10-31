@@ -155,6 +155,9 @@ export const Forward10Icon = (p: IconProps) => (
 export const EqualizerIcon = (p: IconProps) => (
   <Svg {...p}><path d="M6 4v16M12 4v16M18 4v16" /><path d="M4 14h4M10 8h4M16 16h4" /></Svg>
 );
+export const WaveIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0" /></Svg>
+);
 export const LyricsIcon = (p: IconProps) => (
   <Svg {...p}><path d="M4 6h11M4 10h11M4 14h7" /><path d="M17 18V8.5l4-1.5" /><circle cx="15" cy="18" r="2" /></Svg>
 );

@@ -57,6 +57,7 @@ const VIEWS: Partial<Record<ViewId, ComponentType<ViewProps>>> = {
   settings: SettingsView,
   // Android only: loaded when first opened, and left out of the Windows build.
   ...(__EQUALIZER__ && { equalizer: lazy(() => import("./views/EqualizerView").then((m) => ({ default: m.EqualizerView }))) }),
+  ...(__EQUALIZER__ && { effects: lazy(() => import("./views/SoundEffectsView").then((m) => ({ default: m.SoundEffectsView }))) }),
 };
 
 /**

@@ -23,7 +23,8 @@ import androidx.media3.session.MediaSessionService
  * Bluetooth/headset buttons, audio focus and pausing when headphones are unplugged.
  * Besides previous/play/next, the notification has 10 seconds back and forward.
  * The UI drives it through a MediaController (PlayerPlugin). The sound passes through the
- * app's equalizer and loudness gain (EqProcessor) on its way out.
+ * app's vocal removal and reverb (SoundFxProcessor), then its equalizer and loudness gain
+ * (EqProcessor) on its way out; speed and pitch are the player's playback parameters.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -36,7 +37,7 @@ class PlaybackService : MediaSessionService() {
         DefaultAudioSink.Builder(context)
           .setEnableFloatOutput(enableFloatOutput)
           .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-          .setAudioProcessors(arrayOf(EqProcessor()))
+          .setAudioProcessors(arrayOf(SoundFxProcessor(), EqProcessor()))
           .build()
     }
     val player = ExoPlayer.Builder(this, renderers)

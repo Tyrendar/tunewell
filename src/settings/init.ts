@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "../lib/toasts";
-import { fxOutput, player } from "../player/usePlayer";
+import { fxOutput, player, soundOutput } from "../player/usePlayer";
 import * as Q from "../queue/queue";
 import { connectPersistence, parseSaved, restorePlayback } from "../queue/persistence";
 import { connectPrefetch } from "../queue/prefetch";
@@ -35,6 +35,13 @@ function startReliability(): () => void {
         return eqStore.load();
       })
       .catch((e) => console.warn("Couldn't start the equalizer:", e));
+  }
+  // Android: speed, pitch, reverb and vocal removal, as last set.
+  if (__EQUALIZER__ && soundOutput) {
+    const output = soundOutput;
+    void import("../audio/soundFx")
+      .then(({ connectSoundFx }) => connectSoundFx(output))
+      .catch((e) => console.warn("Couldn't start the sound effects:", e));
   }
   const stopRecovery = connectRecovery({
     player,

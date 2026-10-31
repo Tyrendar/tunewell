@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../lib/errors";
+import { soundFx } from "../../audio/soundFx";
 import { createAudioClock, getVideo, syncVideo, type VideoStream } from "../../player/video";
 import { player } from "../../player/usePlayer";
 import type { SourceTrack } from "../../sources/types";
@@ -38,9 +39,10 @@ export function VideoView({ track, className = "" }: { track: SourceTrack; class
       const s = player.getState();
       if (s.track?.sourceId !== track.sourceId) return;
       const playing = s.status === "playing" && !s.buffering;
+      const speed = soundFx.getState().speed;
       const action = syncVideo(
         { currentTime: el.currentTime, paused: el.paused, seeking: el.seeking, playbackRate: el.playbackRate },
-        { positionSec: audioAt({ positionSec: s.positionSec, playing }), playing },
+        { positionSec: audioAt({ positionSec: s.positionSec, playing, speed }), playing, speed },
       );
       if (action.rate !== undefined) el.playbackRate = action.rate;
       if (action.seekTo !== undefined) el.currentTime = Math.min(action.seekTo, Number.isFinite(el.duration) ? el.duration : action.seekTo);

@@ -22,6 +22,10 @@ export const player = new AudioPlayer(createMedia(), tauriResolver);
 export const fxOutput: FxOutput | null =
   __EQUALIZER__ && nativeBridge ? (config) => nativeBridge.call("fx", { config: JSON.stringify(config) }) : null;
 
+/** Android: where speed, pitch, reverb and vocal removal go (the native player); null elsewhere. */
+export const soundOutput: ((settings: unknown) => Promise<unknown>) | null =
+  __EQUALIZER__ && nativeBridge ? (settings) => nativeBridge.call("sound", { config: JSON.stringify(settings) }) : null;
+
 /** Android's media session (notification, lock screen, headset); null elsewhere. */
 export const nativeSession = nativeBridge ? nativeMediaSession(nativeBridge) : null;
 

@@ -97,6 +97,12 @@ YouTube interfaces and isn't distributed.
   inside the native player (`EqProcessor.kt`); its maths is tested against the TypeScript
   reference (`src/audio/dspEngine.ts`) with shared vectors (`contracts/dsp_vectors.json`). The
   Windows build leaves the equalizer out entirely (`__EQUALIZER__` in `vite.config.ts`).
+- **Sound effects** (More > Sound effects, or **Effects** in the full player): speed (0.5–1.5×),
+  pitch (±12 semitones, or following the speed like a record), reverb, and vocal removal for
+  karaoke, with presets (Slowed + reverb, Sped up, Karaoke, Concert hall). They stay on for
+  every song until turned off, and the video keeps pace. Speed and pitch are the player's own;
+  reverb (Freeverb) and vocal removal (the centre of the mix, keeping its bass) run in
+  `SoundFxProcessor.kt`, before the equalizer. Android only, like the equalizer.
 - The YouTube downloader (yt-dlp) updates itself without a new APK.
 - Back closes overlays, then returns to earlier pages; at the start it sends the app to the
   background instead of closing it, so music keeps playing.

@@ -1,5 +1,6 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import { FOOTER_NAV, LIBRARY_NAV, PRIMARY_NAV, useNavigate, type NavItem, type ViewId } from "../../navigation";
+import { describeSound, useSoundFx } from "../../audio/soundFx";
 import { offlineKey, useOffline } from "../../cache/offline";
 import { songActions } from "../tracks/songActions";
 import { TrackMenu } from "../ui/TrackMenu";
@@ -30,6 +31,7 @@ import {
   RetryIcon,
   ShuffleIcon,
   VideoIcon,
+  WaveIcon,
 } from "../ui/icons";
 import { videoMode, useVideoMode } from "../../player/video";
 import { VideoView } from "../player/VideoView";
@@ -45,6 +47,7 @@ const MORE: NavItem[] = [
   byId("new"),
   byId("history"),
   ...(__EQUALIZER__ ? [{ id: "equalizer", label: "Equalizer", icon: EqualizerIcon } as const] : []),
+  ...(__EQUALIZER__ ? [{ id: "effects", label: "Sound effects", icon: WaveIcon } as const] : []),
   byId("settings"),
 ];
 
@@ -249,6 +252,8 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
   const lyricsOn = useLyricsMode();
   const navigate = useNavigate();
   const offlineState = useOffline();
+  // What the sound effects are doing ("Slowed + reverb"), or null when off.
+  const sound = describeSound(useSoundFx());
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
 
   return (
@@ -275,7 +280,7 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
           <div className="aspect-square w-full max-w-sm rounded-xl border border-dashed border-line" />
         )}
         {s.track && (
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 flex-wrap justify-center gap-2">
             <button
               type="button"
               aria-pressed={videoOn}
@@ -294,6 +299,20 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
             >
               <LyricsIcon size={18} /> Lyrics
             </button>
+            {__EQUALIZER__ && (
+              <button
+                type="button"
+                aria-label={sound ? `Sound effects: ${sound}` : "Sound effects"}
+                onClick={() => {
+                  onClose();
+                  navigate("effects");
+                }}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium
+                  ${sound ? "bg-brass text-brass-ink" : "bg-raised text-text"}`}
+              >
+                <WaveIcon size={18} /> Effects
+              </button>
+            )}
           </div>
         )}
       </div>

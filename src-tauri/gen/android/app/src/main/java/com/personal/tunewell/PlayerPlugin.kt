@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -43,6 +44,12 @@ class VolumeArgs {
 @InvokeArg
 class FxArgs {
   /** JSON: src/audio/dspEngine.ts FxConfig. */
+  lateinit var config: String
+}
+
+@InvokeArg
+class SoundArgs {
+  /** JSON: src/audio/soundFx.ts SoundFxState. */
   lateinit var config: String
 }
 
@@ -157,6 +164,18 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   /** Rust waits here for the next batch of events (see PlayerEvents). */
+  /** Speed, pitch, reverb and vocal removal: speed and pitch go to the player, the rest to SoundFxProcessor. */
+  @Command
+  fun sound(invoke: Invoke) {
+    val config = try {
+      SoundFx.parse(invoke.parseArgs(SoundArgs::class.java).config)
+    } catch (e: Exception) {
+      return invoke.reject("Bad sound settings: ${e.message}")
+    }
+    SoundFx.config = config
+    withPlayer(invoke) { it.playbackParameters = PlaybackParameters(config.speed, config.pitch) }
+  }
+
   @Command
   fun nextEvents(invoke: Invoke) = PlayerEvents.next(invoke)
 
@@ -165,6 +184,7 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
       emitState(player, "state")
       if (player.isPlaying) startTicks() else stopTicks()
     }
+
 
     override fun onPlayerError(error: PlaybackException) {
       PlayerEvents.emit(JSObject().put("type", "error").put("seq", seq).put("code", error.errorCode).put("message", error.message ?: error.errorCodeName))

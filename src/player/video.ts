@@ -55,20 +55,22 @@ export interface SyncAction {
 }
 
 /** How to bring the video in step with the audio: play/pause like it, even out small drifts, jump if far off. */
-export function syncVideo(video: VideoClock, audio: { positionSec: number; playing: boolean }): SyncAction {
+export function syncVideo(video: VideoClock, audio: { positionSec: number; playing: boolean; speed?: number }): SyncAction {
+  // The audio's own speed (sound effects): the video plays at it, and evens out drifts around it.
+  const speed = audio.speed ?? 1;
   const action: SyncAction = {};
   if (audio.playing && video.paused) action.play = true;
   if (!audio.playing && !video.paused) action.pause = true;
   if (video.seeking) return action;
   const ahead = video.currentTime - audio.positionSec;
-  let rate = 1;
+  let rate = speed;
   if (Math.abs(ahead) > MAX_DRIFT_SEC) {
     action.seekTo = audio.positionSec + (audio.playing ? SEEK_LEAD_SEC : 0);
   } else if (!audio.playing) {
     if (Math.abs(ahead) > IN_STEP_SEC) action.seekTo = audio.positionSec; // paused: a jump can't be seen as a stall
   } else if (Math.abs(ahead) > IN_STEP_SEC) {
     // Ahead: a little slower; behind: a little faster. Half a second off is made up in about five.
-    rate = Math.min(1 + MAX_RATE_CHANGE, Math.max(1 - MAX_RATE_CHANGE, 1 - ahead * 0.2));
+    rate = speed * Math.min(1 + MAX_RATE_CHANGE, Math.max(1 - MAX_RATE_CHANGE, 1 - ahead * 0.2));
   }
   if (Math.abs(rate - video.playbackRate) > 0.005) action.rate = Math.round(rate * 1000) / 1000;
   return action;
@@ -80,11 +82,11 @@ export function syncVideo(video: VideoClock, audio: { positionSec: number; playi
  */
 export function createAudioClock(now: () => number = () => performance.now()) {
   let last = { positionSec: Number.NaN, at: 0 };
-  return (audio: { positionSec: number; playing: boolean }): number => {
+  return (audio: { positionSec: number; playing: boolean; speed?: number }): number => {
     if (audio.positionSec !== last.positionSec) last = { positionSec: audio.positionSec, at: now() };
     if (!audio.playing) return audio.positionSec;
     // At most two seconds on: longer without news means the position is stuck (buffering).
-    return audio.positionSec + Math.min(2, (now() - last.at) / 1000);
+    return audio.positionSec + Math.min(2, (now() - last.at) / 1000) * (audio.speed ?? 1);
   };
 }
 

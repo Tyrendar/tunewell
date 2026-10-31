@@ -9,7 +9,7 @@ use tauri::AppHandle;
 
 /// Plugin commands the UI may call.
 #[cfg(target_os = "android")]
-const COMMANDS: &[&str] = &["load", "play", "pause", "stop", "seek", "volume", "metadata", "fx"];
+const COMMANDS: &[&str] = &["load", "play", "pause", "stop", "seek", "volume", "metadata", "fx", "sound"];
 
 #[tauri::command]
 pub async fn native_player(app: AppHandle, command: String, args: Value) -> Result<Value, String> {

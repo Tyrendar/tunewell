@@ -21,6 +21,8 @@ class EqProcessor : BaseAudioProcessor() {
   private var engine: EqEngine? = null
   private var applied: FxConfig? = null
   private var samples = FloatArray(0)
+  /** The lookahead's last samples were let out for this stream (end of stream can be signalled repeatedly). */
+  private var tailDone = false
 
   override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
     val encoding = inputAudioFormat.encoding
@@ -62,6 +64,7 @@ class EqProcessor : BaseAudioProcessor() {
 
   /** A seek or a new song: the sound so far is gone; settings apply at once. */
   override fun onFlush() {
+    tailDone = false
     val format = inputAudioFormat
     val e = engine
     if (e == null || e.sampleRate != format.sampleRate || e.channels != format.channelCount) {
@@ -74,8 +77,14 @@ class EqProcessor : BaseAudioProcessor() {
     applied = config
   }
 
-  /** The song ended: let out what the lookahead still holds. */
+  /**
+   * The song ended, or the player drains the effects to change speed: let out what the
+   * lookahead still holds, once. After another processor, end of stream is signalled on
+   * every pass until this one has ended, so a second tail would keep it from ever ending.
+   */
   override fun onQueueEndOfStream() {
+    if (tailDone) return
+    tailDone = true
     val e = engine ?: return
     if (hasPendingOutput()) return // not taken yet: the last 5 ms are dropped, as before a seek
     val format = inputAudioFormat
@@ -95,6 +104,7 @@ class EqProcessor : BaseAudioProcessor() {
   }
 
   override fun onReset() {
+    tailDone = false
     engine = null
     applied = null
     samples = FloatArray(0)

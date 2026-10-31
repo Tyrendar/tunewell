@@ -19,6 +19,9 @@ describe("keeping the video in step with the audio", () => {
     expect(syncVideo(video(30.01, false, false, 1.1), { positionSec: 30, playing: true })).toEqual({ rate: 1 });
     // Paused: put right at once (nothing moves, so the jump isn't seen).
     expect(syncVideo(video(30.3, true), { positionSec: 30, playing: false })).toEqual({ seekTo: 30 });
+    // Sound effects slow the audio down: the video follows at the same speed.
+    expect(syncVideo(video(30.04), { positionSec: 30, playing: true, speed: 0.85 })).toEqual({ rate: 0.85 });
+    expect(syncVideo(video(30.3, false, false, 0.85), { positionSec: 30, playing: true, speed: 0.85 })).toEqual({ rate: 0.799 });
   });
 
   it("the audio's position between its updates is worked out from the time passed", () => {
