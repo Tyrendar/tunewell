@@ -1,7 +1,7 @@
 import type { SourceTrack } from "../../sources";
 import { artistKey, artistsOf, trackKey, type TasteProfile } from "../../recommendations/profile";
 import type { QueueItem } from "../queue";
-import type { ShuffleWeights } from "./settings";
+import type { DiscoveryLevel, ShuffleWeights } from "./settings";
 import { fisherYates } from "./engine";
 
 /**
@@ -37,6 +37,11 @@ export interface SmartContext {
   artistSeparation: number;
   avoidRepeatsDays: number;
   weights: ShuffleWeights;
+  /** Discovery: songs you might like (your recommendations, best first), and how many to mix in. */
+  suggestions?(): SourceTrack[];
+  discovery?: DiscoveryLevel;
+  /** Discovery: songs you've said not to suggest (left out of your taste). */
+  excluded?(track: SourceTrack): boolean;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -108,10 +113,13 @@ const artistOf = (item: QueueItem) => {
 const albumOf = (item: QueueItem) => (item.track.album ? `${artistOf(item)}\n${item.track.album.toLowerCase()}` : null);
 
 interface Bucket {
+  artist: string;
   items: { item: QueueItem; weight: number }[];
   total: number;
   /** Position it was last placed at (negative: from what played before). */
   lastAt: number;
+  /** Their songs among the last SESSION_WINDOW (played and placed). */
+  inSession: number;
 }
 
 /**
@@ -129,67 +137,85 @@ export function smartOrder(list: QueueItem[], before: QueueItem[], random: () =>
   }
 
   const w = ctx.weights;
-  const buckets = new Map<string, Bucket>();
+  const byArtist = new Map<string, Bucket>();
   for (const item of unique) {
     const weight = baseWeight(songFactors(item.track, ctx), w);
-    const key = artistOf(item);
-    const b = buckets.get(key) ?? { items: [], total: 0, lastAt: -Infinity };
+    const artist = artistOf(item);
+    const b = byArtist.get(artist) ?? { artist, items: [], total: 0, lastAt: -Infinity, inSession: 0 };
     b.items.push({ item, weight });
     b.total += weight;
-    buckets.set(key, b);
+    byArtist.set(artist, b);
   }
+  // Artists with songs left (emptied ones drop out).
+  const live = [...byArtist.values()];
 
   // What played before counts toward spacing: the history, then the song playing now.
   const earlier = [...ctx.recent, ...before].slice(-SESSION_WINDOW);
   const window: string[] = earlier.map(artistOf);
   earlier.forEach((item, i) => {
-    const b = buckets.get(artistOf(item));
-    if (b) b.lastAt = i - earlier.length;
+    const b = byArtist.get(artistOf(item));
+    if (b) (b.lastAt = i - earlier.length), b.inSession++;
   });
   let lastAlbum = earlier.length > 0 ? albumOf(earlier[earlier.length - 1]) : null;
 
   const sep = ctx.artistSeparation;
+  const odds = new Float64Array(live.length);
   const out: QueueItem[] = [];
-  for (let pos = 0; out.length < unique.length; pos++) {
-    const session = window.slice(-SESSION_WINDOW);
-    const counts = new Map<string, number>();
-    for (const a of session) counts.set(a, (counts.get(a) ?? 0) + 1);
-    const tooSoon = new Set(sep > 0 ? window.slice(-sep) : []);
-
-    const candidates = [...buckets].filter(([, b]) => b.items.length > 0);
-    const spaced = candidates.filter(([a]) => !tooSoon.has(a));
-    // Not enough artists left to keep them apart: the one placed longest ago goes.
-    const pool = spaced.length > 0 ? spaced : [candidates.reduce((x, y) => (y[1].lastAt < x[1].lastAt ? y : x))];
-
-    const scored = pool.map(([a, b]) => {
+  for (let pos = 0; live.length > 0; pos++) {
+    const sessionLength = Math.min(SESSION_WINDOW, window.length);
+    let total = 0;
+    for (let i = 0; i < live.length; i++) {
+      const b = live[i];
       const gap = pos - b.lastAt;
+      // Too soon: within the last `sep` songs.
+      if (gap <= sep) {
+        odds[i] = 0;
+        continue;
+      }
       const diversity = Number.isFinite(gap) ? Math.min(1, gap / (2 * sep + 2)) : 1;
       // Share of the last songs that were this artist's (1: all of them).
-      const share = session.length > 0 ? (counts.get(a) ?? 0) / session.length : 0;
+      const share = sessionLength > 0 ? b.inSession / sessionLength : 0;
       const factor = (1 - 2 * w.artistDiversity * (1 - diversity)) * (1 - Math.min(0.9, SESSION * w.sessionDiversity * share));
-      return { a, b, weight: b.total * Math.max(0.05, factor) };
-    });
-    const { a, b } = pick(scored, (s) => s.weight, random);
+      odds[i] = b.total * Math.max(0.05, factor);
+      total += odds[i];
+    }
+    let at: number;
+    if (total > 0) {
+      at = pickIndex(odds, live.length, total, random);
+    } else {
+      // Not enough artists left to keep them apart: the one placed longest ago goes.
+      at = 0;
+      for (let i = 1; i < live.length; i++) if (live[i].lastAt < live[at].lastAt) at = i;
+    }
+    const b = live[at];
 
-    const choices = b.items.map((c) => ({ ...c, odds: c.weight * (lastAlbum && albumOf(c.item) === lastAlbum ? SAME_ALBUM : 1) }));
-    const chosen = pick(choices, (c) => c.odds, random);
-    b.items.splice(b.items.findIndex((c) => c.item === chosen.item), 1);
+    const choices = b.items.map((c) => c.weight * (lastAlbum && albumOf(c.item) === lastAlbum ? SAME_ALBUM : 1));
+    const k = pickIndex(choices, choices.length, choices.reduce((x, y) => x + y, 0), random);
+    const [chosen] = b.items.splice(k, 1);
     b.total -= chosen.weight;
     b.lastAt = pos;
-    window.push(a);
+    if (b.items.length === 0) live.splice(at, 1);
+    window.push(b.artist);
+    b.inSession++;
+    if (window.length > SESSION_WINDOW) {
+      const gone = byArtist.get(window[window.length - 1 - SESSION_WINDOW]);
+      if (gone) gone.inSession--;
+    }
     lastAlbum = albumOf(chosen.item);
     out.push(chosen.item);
   }
   return [...out, ...fisherYates(repeats, random)];
 }
 
-/** One of `list` at random, in proportion to its weight. */
-function pick<T>(list: T[], weight: (t: T) => number, random: () => number): T {
-  const total = list.reduce((sum, t) => sum + weight(t), 0);
+/** An index into `odds` (the first `n`) at random, in proportion to its value. */
+function pickIndex(odds: ArrayLike<number>, n: number, total: number, random: () => number): number {
   let r = random() * total;
-  for (const t of list) {
-    r -= weight(t);
-    if (r < 0) return t;
+  let last = 0;
+  for (let i = 0; i < n; i++) {
+    if (odds[i] <= 0) continue;
+    r -= odds[i];
+    last = i;
+    if (r < 0) return i;
   }
-  return list[list.length - 1];
+  return last; // rounding: the last one with any chance
 }

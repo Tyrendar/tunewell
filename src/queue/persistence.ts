@@ -97,6 +97,7 @@ export function parseSaved(value: unknown): SavedPlayback | null {
       repeat: q.repeat,
       unshuffledOrder: Array.isArray(q.unshuffledOrder) ? q.unshuffledOrder.filter((n) => Number.isInteger(n)) : [],
       queued: Array.isArray(q.queued) ? q.queued.filter((n) => Number.isInteger(n)) : [],
+      ...(Array.isArray(q.suggested) && { suggested: q.suggested.filter((n) => Number.isInteger(n)) }),
       ...(shuffleState && { shuffleState }),
     },
     positionSec: typeof v.positionSec === "number" && v.positionSec > 0 ? v.positionSec : 0,

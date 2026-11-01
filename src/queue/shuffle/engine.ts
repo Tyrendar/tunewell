@@ -1,5 +1,6 @@
 import type { SourceTrack } from "../../sources";
 import type { QueueItem, Shuffler } from "../queue";
+import { discoveryOrder } from "./discovery";
 import { smartOrder, type SmartContext } from "./smart";
 
 /**
@@ -8,7 +9,7 @@ import { smartOrder, type SmartContext } from "./smart";
  *
  *  - Classic: Fisher–Yates. Every song once before any repeats; nothing else considered.
  *  - Smart: weighted by your taste and history, artists spaced out (smart.ts).
- *  - Discovery: Smart with suggestions mixed in (a later phase; Classic until then).
+ *  - Discovery: Smart with suggested songs mixed in, marked (discovery.ts).
  *
  * The desktop app keeps its own shuffle (queue.ts shuffleFresh); this engine is Android's.
  */
@@ -17,8 +18,8 @@ export type ShuffleMode = "classic" | "smart" | "discovery";
 
 export const SHUFFLE_MODES: ShuffleMode[] = ["classic", "smart", "discovery"];
 
-/** Modes that can be picked yet (the rest come in later phases). */
-export const AVAILABLE_MODES: ReadonlySet<ShuffleMode> = new Set(["classic", "smart"]);
+/** Modes that can be picked. */
+export const AVAILABLE_MODES: ReadonlySet<ShuffleMode> = new Set(["classic", "smart", "discovery"]);
 
 export interface ShuffleState {
   mode: ShuffleMode;
@@ -79,6 +80,9 @@ export function classicOrder(list: QueueItem[], before: QueueItem[], random: () 
 export function shufflerFor(state: ShuffleState, context?: SmartContext): Shuffler {
   const random = seededRandom((state.seed + state.cycle * 0x9e3779b1) >>> 0);
   if (state.mode === "smart" && context) return (list, before) => smartOrder(list, before, random, context);
-  // Discovery arrives in a later phase; until then it orders like Classic.
+  if (state.mode === "discovery" && context) {
+    const tag = `sg${state.seed.toString(36)}.${state.cycle}`;
+    return (list, before) => discoveryOrder(list, before, random, context, tag);
+  }
   return (list, before) => classicOrder(list, before, random);
 }

@@ -9,9 +9,10 @@ describe("shuffle settings", () => {
     ).toEqual({ ...SHUFFLE_DEFAULTS, artistSeparation: 6, weights: { ...DEFAULT_WEIGHTS, taste: 1 } });
   });
 
-  it("a mode that isn't available yet falls back to Classic", () => {
-    expect(parseShuffleSettings({ mode: "discovery" }).mode).toBe("classic");
+  it("a mode that doesn't exist (any more) falls back to Classic", () => {
+    expect(parseShuffleSettings({ mode: "flow" }).mode).toBe("classic");
     expect(parseShuffleSettings({ mode: "smart" }).mode).toBe("smart");
+    expect(parseShuffleSettings({ mode: "discovery" }).mode).toBe("discovery");
   });
 
   it("changes apply at once and are saved shortly after", async () => {

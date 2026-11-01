@@ -23,6 +23,8 @@ export interface QueueSnapshot {
   unshuffledOrder: number[];
   /** The songs you added (Add to queue, Play next), as positions into `tracks`. */
   queued?: number[];
+  /** Songs Discovery shuffle mixed in, as positions into `tracks`. */
+  suggested?: number[];
   /** Android's shuffle engine: mode, seed and round. */
   shuffleState?: ShuffleState;
 }
@@ -90,6 +92,7 @@ export class QueueController {
       repeat: this.state.repeat,
       unshuffledOrder: this.state.unshuffledOrder.map((uid) => uids.indexOf(uid)).filter((i) => i >= 0),
       queued: this.state.items.flatMap((item, i) => (item.queued ? [i] : [])),
+      ...(this.state.items.some((i) => i.suggested) && { suggested: this.state.items.flatMap((item, i) => (item.suggested ? [i] : [])) }),
       ...(this.state.shuffleState && { shuffleState: this.state.shuffleState }),
     };
   };
@@ -97,7 +100,12 @@ export class QueueController {
   /** Restores a saved queue without loading anything; returns the current song, if any. */
   restore = (saved: QueueSnapshot): SourceTrack | undefined => {
     const queued = new Set(saved.queued ?? []);
-    const items = saved.tracks.map((t, i) => (queued.has(i) ? { ...this.item(t), queued: true } : this.item(t)));
+    const suggested = new Set(saved.suggested ?? []);
+    const items = saved.tracks.map((t, i) => ({
+      ...this.item(t),
+      ...(queued.has(i) && { queued: true }),
+      ...(suggested.has(i) && { suggested: true }),
+    }));
     const index = saved.index >= 0 && saved.index < items.length ? saved.index : items.length > 0 ? 0 : -1;
     this.chosenDirectly = false;
     this.commit(

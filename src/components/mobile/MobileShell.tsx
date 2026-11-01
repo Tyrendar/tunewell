@@ -6,7 +6,7 @@ import { songActions } from "../tracks/songActions";
 import { TrackMenu } from "../ui/TrackMenu";
 import { formatDuration } from "../../lib/format";
 import { playerActions, skipBy, SKIP_SEC, usePlayerState } from "../../player/usePlayer";
-import { upcoming } from "../../queue/queue";
+import { current, upcoming } from "../../queue/queue";
 import { queue, useQueueState } from "../../queue/useQueue";
 import { useBackToClose } from "../../platform/backHistory";
 import { useNewReleaseCount } from "../../artists/followStore";
@@ -37,6 +37,7 @@ import { videoMode, useVideoMode } from "../../player/video";
 import { VideoView } from "../player/VideoView";
 import { lyricsMode, useLyricsMode } from "../../player/lyrics";
 import { LyricsView } from "../player/LyricsView";
+import { dontSuggest } from "../player/dontSuggest";
 import { ShuffleModeSheet } from "../player/ShuffleModeSheet";
 import { MODE_INFO } from "../../queue/shuffle/settings";
 import { Slider } from "../ui/Slider";
@@ -268,6 +269,9 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [modePicker, setModePicker] = useState(false);
   const shuffleName = q.shuffle && q.shuffleState ? MODE_INFO[q.shuffleState.mode].name : null;
+  // A song Discovery mixed in: marked, and it can be turned down.
+  const playingItem = current(q);
+  const suggested = playingItem?.suggested ? playingItem : null;
 
   return (
     <div role="dialog" aria-label="Now playing" className="fixed inset-0 z-40 flex flex-col bg-ink px-6 pb-8 pt-3">
@@ -338,6 +342,11 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
               <ArtistLinks track={s.track} onOpen={onClose} />
             </p>
           )}
+          {suggested && (
+            <p className="mt-1.5">
+              <span className="rounded-full bg-raised px-2.5 py-0.5 text-xs font-medium text-brass">Suggested for you</span>
+            </p>
+          )}
         </div>
         {s.track && <FavoriteButton track={s.track} size={24} className="-mt-1 shrink-0" />}
         {s.track && (
@@ -362,13 +371,16 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
           subtitle={s.track.artist}
           onClose={() => setMenuAt(null)}
           // The same as a song's ⋯ in a list; Go to an artist leaves the player for their page.
-          actions={songActions(s.track, {
-            navigate: (view, target) => {
-              onClose();
-              navigate(view, target);
-            },
-            downloaded: offlineState.downloaded.has(offlineKey(s.track)),
-          })}
+          actions={[
+            ...(suggested ? [{ label: "Don't suggest this", onSelect: () => void dontSuggest(suggested) }] : []),
+            ...songActions(s.track, {
+              navigate: (view, target) => {
+                onClose();
+                navigate(view, target);
+              },
+              downloaded: offlineState.downloaded.has(offlineKey(s.track)),
+            }),
+          ]}
         />
       )}
 

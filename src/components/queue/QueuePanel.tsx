@@ -178,7 +178,10 @@ function Row({ item, isCurrent = false, playing = false, onPlay, onRemove }: Row
       </div>
       <div className="min-w-0 flex-1">
         <p className={`truncate text-sm font-medium ${isCurrent ? "text-brass" : ""}`}>{t.title}</p>
-        <p className="truncate text-xs text-muted">{t.artist ?? "Unknown artist"}</p>
+        <p className="truncate text-xs text-muted">
+          {item.suggested && <span className="mr-1.5 font-medium text-brass">Suggested</span>}
+          {t.artist ?? "Unknown artist"}
+        </p>
       </div>
       {isCurrent && playing ? (
         <span className="text-brass" aria-label="Playing">

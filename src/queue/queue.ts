@@ -25,6 +25,8 @@ export interface QueueItem {
   track: SourceTrack;
   /** Added with Add to queue / Play next: plays before the rest of "up next". */
   queued?: boolean;
+  /** Mixed in by Discovery shuffle (a song you might like): only while shuffled, marked as such. */
+  suggested?: boolean;
 }
 
 export interface QueueState {
@@ -195,8 +197,10 @@ export function setShuffle(
   }
   // Original order for items that existed before shuffling; items added since keep their relative order at the end.
   const rank = new Map(s.unshuffledOrder.map((uid, i) => [uid, i]));
-  const known = next.filter((i) => rank.has(i.uid)).sort((a, b) => rank.get(a.uid)! - rank.get(b.uid)!);
-  const added = next.filter((i) => !rank.has(i.uid));
+  // Suggestions (Discovery) were only for the shuffle: they leave with it.
+  const kept = next.filter((i) => !i.suggested);
+  const known = kept.filter((i) => rank.has(i.uid)).sort((a, b) => rank.get(a.uid)! - rank.get(b.uid)!);
+  const added = kept.filter((i) => !rank.has(i.uid));
   return { ...s, shuffle: false, items: [...head, ...known, ...added], unshuffledOrder: [] };
 }
 

@@ -174,6 +174,6 @@ describe("Smart Shuffle", () => {
     const list = items(Array.from({ length: 5000 }, (_, i) => song(`s${i}`, `a${i % 800}`, `al${i % 1500}`)));
     const started = performance.now();
     expect(smartOrder(list, [], seededRandom(1), context())).toHaveLength(5000);
-    expect(performance.now() - started).toBeLessThan(2000);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
