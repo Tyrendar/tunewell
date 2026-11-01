@@ -16,6 +16,9 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 /// Opening a stream resolves it with YouTube (typically 2-5 s, including the
 /// server reachability check); the download itself continues in the background.
 const STREAM_TIMEOUT: Duration = Duration::from_secs(30);
+/// Android fetches this many seconds of the next song ahead of time (the rest when it plays).
+#[cfg(target_os = "android")]
+const PREFETCH_SECONDS: u32 = 30;
 
 /// `S`: how requests reach the Python service (a child process on desktop; on Android,
 /// Python embedded in the app).
@@ -241,7 +244,13 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
     }
 
     fn prefetch(&self, source_id: &str, dest_dir: &Path, basename: &str) -> Result<(), SourceError> {
-        let params = json!({ "source_id": source_id, "dest_dir": dest_dir, "basename": basename });
+        #[allow(unused_mut)]
+        let mut params = json!({ "source_id": source_id, "dest_dir": dest_dir, "basename": basename });
+        // Android: only the song's start (it may be skipped; mobile data); the rest comes when it plays.
+        #[cfg(target_os = "android")]
+        {
+            params["max_seconds"] = json!(PREFETCH_SECONDS);
+        }
         let result: Value = call(&self.audio_service, "prefetch", params, STREAM_TIMEOUT)?;
         log::info!("prefetch {source_id}: {}", result.get("status").and_then(Value::as_str).unwrap_or("?"));
         Ok(())

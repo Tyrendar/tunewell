@@ -31,6 +31,12 @@ MAX_STREAMS = 16
 _TOKEN_PATH = re.compile(r"^/s/([A-Za-z0-9_-]{16,64})$")
 _VIDEO_PATH = re.compile(r"^/v/([A-Za-z0-9_-]{16,64})$")
 MAX_VIDEOS = 4
+# A song fetched ahead with a time limit: a little past it, so the start plays through
+# while the rest downloads. Bitrate assumed when the size or length isn't known (~192 kbps).
+PREFETCH_MARGIN_SECONDS = 5
+ASSUMED_BYTES_PER_SECOND = 24_000
+MIN_PREFETCH_BYTES = 256 * 1024
+PREFETCH_BLOCK_BYTES = 64 * 1024
 
 
 class Stream:
@@ -45,8 +51,18 @@ class Stream:
         self.complete = threading.Event()
         self.cancelled = threading.Event()
         self.error: str | None = None
+        # Fetched ahead with a limit: the download stops after `limit` bytes (paused) until
+        # the song is played (resumed) or something else is (cancelled).
+        self.limit: int | None = None
+        self.paused = threading.Event()
+        self.resumed = threading.Event()
         if complete:
             self.complete.set()
+
+    def play_through(self) -> None:
+        """The song is being played: download the rest."""
+        self.limit = None
+        self.resumed.set()
 
     @property
     def failed(self) -> bool:
@@ -157,6 +173,10 @@ class StreamServer:
     def active_downloads(self) -> list[Stream]:
         with self._lock:
             return [s for s in self._streams.values() if not s.complete.is_set() and not s.failed]
+
+    def busy_downloads(self) -> list[Stream]:
+        """Downloads using the network now (a prefetch stopped at its limit isn't)."""
+        return [s for s in self.active_downloads() if not s.paused.is_set()]
 
     def close(self) -> None:
         self._httpd.shutdown()
@@ -269,11 +289,23 @@ def _is_for(stream: Stream, dest_dir: str, basename: str) -> bool:
     return same_folder and file_key(os.path.splitext(name)[0]) == file_key(basename)
 
 
+def _prefetch_bytes(size: int | None, duration_ms: int | None, seconds: float) -> int | None:
+    """About how many bytes hold the first `seconds` of a song (None: the whole song)."""
+    wanted = seconds + PREFETCH_MARGIN_SECONDS
+    if size and duration_ms:
+        limit = int(size * wanted * 1000 / duration_ms)
+    else:
+        limit = int(ASSUMED_BYTES_PER_SECOND * wanted)
+    limit = max(MIN_PREFETCH_BYTES, limit)
+    return None if size and limit >= size else limit
+
+
 class _Prefetch:
     """One song being fetched ahead of time (at most one at a time)."""
 
-    def __init__(self, source_id: str, dest_dir: str, basename: str) -> None:
+    def __init__(self, source_id: str, dest_dir: str, basename: str, max_seconds: float | None = None) -> None:
         self.args = (source_id, dest_dir, basename)
+        self.max_seconds = max_seconds  # only this much is fetched until it's played
         self.cancelled = False
         self.started = False  # its lookup has begun (in the background)
         self.stream: Stream | None = None  # set once its download is registered
@@ -331,6 +363,11 @@ class StreamService:
         if pending is not None and pending.is_for(dest_dir, basename) and pending.started:
             pending.settled.wait(timeout=60)
             if pending.stream is not None and not pending.stream.failed:
+                # It plays from what's there while the rest downloads, with all the bandwidth.
+                pending.stream.play_through()
+                for other in server.active_downloads():
+                    if other is not pending.stream:
+                        other.cancelled.set()
                 return self._result(server.url_for(pending.stream), pending.stream, cached=False, duration_ms=None)
         elif pending is not None:
             self._cancel_prefetch(pending)
@@ -338,6 +375,7 @@ class StreamService:
         # Already downloading this track (played again before it finished): share it.
         for active in server.active_downloads():
             if _is_for(active, dest_dir, basename):
+                active.play_through()
                 return self._result(server.url_for(active), active, cached=False, duration_ms=None)
 
         # One download at a time: the newest track gets all the bandwidth (this also
@@ -356,15 +394,20 @@ class StreamService:
         url = self.server().add_video(video)
         return {"url": url, "mime": video.mime, "width": video.width, "height": video.height}
 
-    def prefetch(self, source_id: str, dest_dir: str, basename: str) -> dict[str, Any]:
+    def prefetch(self, source_id: str, dest_dir: str, basename: str, max_seconds: float | None = None) -> dict[str, Any]:
         """Fetches a song that will probably play next, so it can start instantly.
 
         Returns at once; the lookup and download happen in the background. Never
         competes with playback: while another download is running, it waits for it to
         finish. Playing this song later shares the download; playing a different song
         cancels it. A newer prefetch replaces an older one.
+
+        `max_seconds`: fetch only about the song's start (it may well be skipped); the
+        download stops there and goes on when the song is played.
         """
         validate(source_id, dest_dir, basename)
+        if max_seconds is not None and (isinstance(max_seconds, bool) or not isinstance(max_seconds, (int, float)) or max_seconds <= 0):
+            raise InvalidRequest("max_seconds must be a positive number")
         os.makedirs(dest_dir, exist_ok=True)
         server = self.server()
         if find_complete(dest_dir, basename):
@@ -374,7 +417,7 @@ class StreamService:
         with self._lock:
             if self._prefetch is not None and self._prefetch.is_for(dest_dir, basename):
                 return {"status": "queued"}
-            old, self._prefetch = self._prefetch, _Prefetch(source_id, dest_dir, basename)
+            old, self._prefetch = self._prefetch, _Prefetch(source_id, dest_dir, basename, max_seconds)
         if old is not None:
             self._cancel_prefetch(old)
         return {"status": "started" if self._start_waiting_prefetch() else "queued"}
@@ -394,14 +437,16 @@ class StreamService:
         server = self.server()
         with self._lock:
             pending = self._prefetch
-            if pending is None or pending.started or server.active_downloads():
+            if pending is None or pending.started or server.busy_downloads():
                 return False
             pending.started = True
 
         def run() -> None:
             try:
                 if not pending.cancelled:
-                    stream, _, _ = self._start_download(server, *pending.args, on_ready=lambda st: setattr(pending, "stream", st))
+                    stream, _, _ = self._start_download(
+                        server, *pending.args, on_ready=lambda st: setattr(pending, "stream", st), limit_seconds=pending.max_seconds
+                    )
                     if pending.cancelled:
                         stream.cancelled.set()
             except Exception as e:  # a failed prefetch only means the song loads normally later
@@ -416,20 +461,43 @@ class StreamService:
         return True
 
     def _start_download(
-        self, server: StreamServer, source_id: str, dest_dir: str, basename: str, on_ready: Any = None
+        self,
+        server: StreamServer,
+        source_id: str,
+        dest_dir: str,
+        basename: str,
+        on_ready: Any = None,
+        limit_seconds: float | None = None,
     ) -> tuple[Stream, str, int | None]:
-        """Resolves the song and downloads it in the background; returns its stream and URL."""
+        """Resolves the song and downloads it in the background; returns its stream and URL.
+        `limit_seconds`: stop after about that much of the song until it's played."""
         holder: dict[str, Stream] = {}
 
-        def check_cancel(_progress: dict) -> None:
+        def check_cancel(progress: dict) -> None:
             stream = holder.get("stream")
-            if stream is not None and stream.cancelled.is_set():
-                from yt_dlp.utils import DownloadCancelled
+            if stream is None:
+                return
+            from yt_dlp.utils import DownloadCancelled
 
+            if stream.cancelled.is_set():
                 raise DownloadCancelled()
+            limit = stream.limit
+            if limit is not None and (progress.get("downloaded_bytes") or 0) >= limit and not stream.resumed.is_set():
+                # Enough of the start: wait here (the connection is resumed, or retried, later).
+                stream.paused.set()
+                print(f"stream: fetched the start of {basename} ({stream.available()} bytes); the rest when it plays", file=sys.stderr)
+                while not stream.resumed.wait(POLL_SECONDS):
+                    if stream.cancelled.is_set():
+                        raise DownloadCancelled()
+                stream.paused.clear()
 
         session = self._fetcher.session(dest_dir, basename, progress_hook=check_cancel)
         ydl = session.__enter__()
+        if limit_seconds is not None and isinstance(getattr(ydl, "params", None), dict):
+            # yt-dlp reads ever larger blocks (up to megabytes, a whole song on a fast line)
+            # and reports progress after each: small fixed ones let it stop near the limit.
+            ydl.params["buffersize"] = PREFETCH_BLOCK_BYTES
+            ydl.params["noresizebuffer"] = True
         try:
             resolved = self._fetcher.resolve(ydl, source_id)
         except BaseException:
@@ -440,6 +508,8 @@ class StreamService:
             raise SourceError("audio would be written outside the destination folder")
 
         stream = Stream(resolved.final_path, resolved.size_bytes, complete=False)
+        if limit_seconds is not None:
+            stream.limit = _prefetch_bytes(resolved.size_bytes, resolved.duration_ms, limit_seconds)
         holder["stream"] = stream
         url = server.add(stream)
         if on_ready is not None:
@@ -471,7 +541,7 @@ class StreamService:
         """Playback (or the song queued to play next) is using the network."""
         with self._lock:
             waiting_prefetch = self._prefetch is not None and not self._prefetch.started
-        return waiting_prefetch or bool(server.active_downloads())
+        return waiting_prefetch or bool(server.busy_downloads())
 
     @staticmethod
     def _result(url: str, stream: Stream, *, cached: bool, duration_ms: int | None) -> dict[str, Any]:

@@ -9,7 +9,7 @@ import unittest
 
 from tunewell_source.audio import Resolved
 from tunewell_source.errors import InvalidRequest, SourceError
-from tunewell_source.stream import Stream, StreamServer, StreamService, parse_range
+from tunewell_source.stream import MIN_PREFETCH_BYTES, Stream, StreamServer, StreamService, _prefetch_bytes, parse_range
 
 VIDEO_ID = "rU9wbh7xWhY"
 
@@ -172,7 +172,7 @@ class FakeFetcher:
         part = resolved.final_path + ".part"
         with open(part, "wb") as f:
             for i in range(0, len(self.data), 20_000):
-                ydl.hook({"status": "downloading"})  # raises DownloadCancelled when cancelled
+                ydl.hook({"status": "downloading", "downloaded_bytes": i})  # raises DownloadCancelled when cancelled
                 if self.fail and i >= self.fail:
                     raise SourceError("network down")
                 f.write(self.data[i:i + 20_000])
@@ -358,6 +358,95 @@ class PrefetchTests(unittest.TestCase):
             svc.prefetch("bad", self.dir, "x")
 
 
+class LongSongFetcher(SlowResolveFetcher):
+    """A 200-second song (its start is a small part of it)."""
+
+    resolve_delay = 0.05
+
+    def resolve(self, ydl, source_id):
+        resolved = super().resolve(ydl, source_id)
+        resolved.duration_ms = 200_000
+        return resolved
+
+
+class PrefetchStartTests(unittest.TestCase):
+    """Android: only the next song's start is fetched ahead; the rest comes if it plays."""
+
+    A, B = VIDEO_ID, "zB92UBjr9UE"
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.data = os.urandom(2_000_000)  # 10 kB a second over 200 s
+
+    def service(self, delay=0.002):
+        self.fetcher = LongSongFetcher(self.data, delay=delay)
+        svc = StreamService(self.fetcher)
+        self.addCleanup(lambda: svc._server and svc._server.close())
+        return svc
+
+    def paused_stream(self, svc, song_id, timeout=5):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            streams = [st for st in (svc._server._streams.values() if svc._server else []) if song_id in st.final_path]
+            if streams and streams[0].paused.is_set():
+                return streams[0]
+            time.sleep(0.02)
+        self.fail("the prefetch didn't stop at its limit")
+
+    def test_fetches_only_about_the_first_seconds_and_stops_there(self):
+        svc = self.service()
+        self.assertEqual(svc.prefetch(self.B, self.dir, "youtube-" + self.B, max_seconds=30), {"status": "started"})
+        stream = self.paused_stream(svc, self.B)
+        time.sleep(0.3)  # and stays stopped
+        limit = 35 * 10_000  # 30 s and a little more, at this song's 10 kB a second
+        self.assertEqual(stream.limit, limit)
+        self.assertGreaterEqual(stream.available(), limit)
+        self.assertLess(stream.available(), limit + 20_000 + 1, "not the whole song")
+        self.assertFalse(stream.complete.is_set())
+        self.assertFalse(svc._is_busy(svc._server), "a stopped prefetch doesn't hold up offline downloads")
+
+    def test_playing_it_starts_from_what_is_there_and_downloads_the_rest(self):
+        svc = self.service()
+        svc.prefetch(self.B, self.dir, "youtube-" + self.B, max_seconds=30)
+        self.paused_stream(svc, self.B)
+        started = time.monotonic()
+        played = svc.open_stream(self.B, self.dir, "youtube-" + self.B)
+        self.assertLess(time.monotonic() - started, 0.2, "no new lookup")
+        self.assertEqual(get(played["url"])[2], self.data, "the whole song plays")
+        self.assertEqual(len(self.fetcher.downloads), 1, "one download, carried on")
+
+    def test_skipping_past_it_drops_it(self):
+        svc = self.service()
+        svc.prefetch(self.B, self.dir, "youtube-" + self.B, max_seconds=30)
+        stream = self.paused_stream(svc, self.B)
+        svc.open_stream(self.A, self.dir, "youtube-" + self.A)  # another song is played
+        deadline = time.monotonic() + 3
+        while stream.error is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(stream.error, "cancelled")
+        self.assertFalse(any(n.endswith(f"youtube-{self.B}.webm") for n in os.listdir(self.dir)), "never finished")
+
+    def test_without_a_limit_the_whole_song_is_fetched_as_before(self):
+        svc = self.service()
+        svc.prefetch(self.B, self.dir, "youtube-" + self.B)
+        deadline = time.monotonic() + 10
+        while not any(n.endswith(f"youtube-{self.B}.webm") for n in os.listdir(self.dir)) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(any(n.endswith(f"youtube-{self.B}.webm") for n in os.listdir(self.dir)))
+
+    def test_rejects_a_limit_that_is_not_a_positive_number(self):
+        svc = self.service()
+        for bad in (0, -5, "30", True):
+            with self.subTest(bad=bad), self.assertRaises(InvalidRequest):
+                svc.prefetch(self.B, self.dir, "youtube-" + self.B, max_seconds=bad)
+
+    def test_how_much_is_the_start(self):
+        self.assertEqual(_prefetch_bytes(4_000_000, 200_000, 30), 700_000)  # 35 s of 20 kB/s
+        self.assertEqual(_prefetch_bytes(None, None, 30), 35 * 24_000)  # unknown: about 192 kbps
+        self.assertEqual(_prefetch_bytes(100_000_000, 10_000_000, 1), MIN_PREFETCH_BYTES)  # never tiny
+        self.assertIsNone(_prefetch_bytes(300_000, 20_000, 30), "a short song is fetched whole")
+
+
 class DownloadQueueTests(unittest.TestCase):
     """Playlists downloaded for offline listening, without ever competing with playback."""
 
@@ -482,7 +571,7 @@ class RealYtDlpStreamTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.upstream.shutdown()
 
-    def service(self):
+    def service(self, duration=1):
         import contextlib
         import io
 
@@ -497,7 +586,7 @@ class RealYtDlpStreamTests(unittest.TestCase):
                 fmt = {"format_id": "251", "url": url, "ext": "webm", "acodec": "opus", "vcodec": "none",
                        "protocol": "http", "filesize": size}
                 info = {"id": VIDEO_ID, "title": "t", "extractor": "youtube", "extractor_key": "Youtube",
-                        "webpage_url": page_url, "formats": [fmt], "duration": 1}
+                        "webpage_url": page_url, "formats": [fmt], "duration": duration}
                 return self.process_ie_result(info, download=False)
 
         svc = StreamService(AudioFetcher(OfflineYDL, probe=lambda h: True))
@@ -506,6 +595,23 @@ class RealYtDlpStreamTests(unittest.TestCase):
         quiet.__enter__()
         self.addCleanup(lambda: quiet.__exit__(None, None, None))
         return svc
+
+    def test_real_yt_dlp_stops_at_the_start_and_carries_on_when_played(self):
+        svc = self.service(duration=100)  # 1 s of it is far less than the file
+        d = tempfile.mkdtemp()
+        svc.prefetch(VIDEO_ID, d, "youtube-" + VIDEO_ID, max_seconds=1)
+        deadline = time.monotonic() + 5
+        stream = None
+        while time.monotonic() < deadline and not (stream and stream.paused.is_set()):
+            stream = next(iter(svc._server._streams.values()), None) if svc._server else None
+            time.sleep(0.02)
+        self.assertTrue(stream and stream.paused.is_set(), "stopped at its limit")
+        time.sleep(1.0)  # a while later
+        self.assertLess(stream.available(), len(self.payload), "not the whole song")
+        played = svc.open_stream(VIDEO_ID, d, "youtube-" + VIDEO_ID)
+        self.assertEqual(get(played["url"])[2], self.payload, "plays whole, from the start fetched and the rest")
+        self.assertTrue(stream.complete.wait(5))
+        self.assertTrue(os.path.isfile(os.path.join(d, f"youtube-{VIDEO_ID}.webm")))
 
     def test_plays_while_real_yt_dlp_downloads(self):
         svc = self.service()
