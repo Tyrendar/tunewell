@@ -1,12 +1,14 @@
 import type { SourceTrack } from "../../sources";
 import type { QueueItem, Shuffler } from "../queue";
+import { smartOrder, type SmartContext } from "./smart";
 
 /**
  * The shuffle engine (Android): how "up next" is ordered when shuffle is on. Pure functions
  * with a seeded random source, so an order can be reproduced (and tested).
  *
  *  - Classic: Fisher–Yates. Every song once before any repeats; nothing else considered.
- *  - Smart, Discovery: weighted by your taste and history (later phases; Classic until then).
+ *  - Smart: weighted by your taste and history, artists spaced out (smart.ts).
+ *  - Discovery: Smart with suggestions mixed in (a later phase; Classic until then).
  *
  * The desktop app keeps its own shuffle (queue.ts shuffleFresh); this engine is Android's.
  */
@@ -16,7 +18,7 @@ export type ShuffleMode = "classic" | "smart" | "discovery";
 export const SHUFFLE_MODES: ShuffleMode[] = ["classic", "smart", "discovery"];
 
 /** Modes that can be picked yet (the rest come in later phases). */
-export const AVAILABLE_MODES: ReadonlySet<ShuffleMode> = new Set(["classic"]);
+export const AVAILABLE_MODES: ReadonlySet<ShuffleMode> = new Set(["classic", "smart"]);
 
 export interface ShuffleState {
   mode: ShuffleMode;
@@ -70,9 +72,13 @@ export function classicOrder(list: QueueItem[], before: QueueItem[], random: () 
   return [...fisherYates(unique, random), ...fisherYates(repeats, random)];
 }
 
-/** The shuffler for a mode and round (what the queue calls to order "up next"). */
-export function shufflerFor(state: ShuffleState): Shuffler {
+/**
+ * The shuffler for a mode and round (what the queue calls to order "up next"). Smart needs
+ * `context` (your taste and history); without it, it orders like Classic.
+ */
+export function shufflerFor(state: ShuffleState, context?: SmartContext): Shuffler {
   const random = seededRandom((state.seed + state.cycle * 0x9e3779b1) >>> 0);
-  // Smart and Discovery arrive in later phases; until then they order like Classic.
+  if (state.mode === "smart" && context) return (list, before) => smartOrder(list, before, random, context);
+  // Discovery arrives in a later phase; until then it orders like Classic.
   return (list, before) => classicOrder(list, before, random);
 }

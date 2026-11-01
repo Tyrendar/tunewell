@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { TrackList, TrackListSkeleton } from "../components/tracks/TrackList";
 import { EmptyState } from "../components/ui/EmptyState";
-import { AlertIcon, LibraryIcon } from "../components/ui/icons";
+import { AlertIcon, LibraryIcon, ShuffleIcon } from "../components/ui/icons";
 import { PageHeader } from "../components/ui/PageHeader";
 import { formatRelative } from "../lib/format";
+import { errorMessage } from "../lib/errors";
+import { toast } from "../lib/toasts";
+import { platform } from "../platform";
 import { libraryStore, useLibraryState } from "../library/useLibrary";
 import { toSourceTrack, type LibraryTrack, type LibraryViewId } from "../library/types";
 import { playerActions, usePlayerState } from "../player/usePlayer";
+import { shuffleTaste } from "../queue/shuffle/taste";
 import { queue } from "../queue/useQueue";
 import { buttonRow } from "../components/ui/buttonRow";
 
@@ -79,6 +83,7 @@ export function LibraryView() {
   return (
     <>
       <PageHeader title="Library" />
+      {platform.isAndroid && <ShuffleLibraryButton />}
 
       <div role="tablist" aria-label="Library views" onKeyDown={onTabKeyDown} className={`mb-6 ${buttonRow} gap-2`}>
         {TABS.map((t) => (
@@ -174,5 +179,35 @@ export function LibraryView() {
         )}
       </section>
     </>
+  );
+}
+
+/**
+ * Android: all your songs (library and favorites) in a Smart Shuffle, whatever the mode
+ * chosen: a whole library suits an order that follows your taste.
+ */
+function ShuffleLibraryButton() {
+  const [busy, setBusy] = useState(false);
+  const shuffle = async () => {
+    setBusy(true);
+    try {
+      const songs = await shuffleTaste.librarySongs();
+      if (songs.length === 0) toast.show("Play a few songs first: your library is empty.");
+      else queue.playAll(songs, { shuffle: true, mode: "smart" });
+    } catch (e) {
+      toast.show(errorMessage(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void shuffle()}
+      className="mb-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-brass px-5 py-2.5 text-sm font-semibold text-brass-ink disabled:opacity-60"
+    >
+      <ShuffleIcon size={16} /> Shuffle library
+    </button>
   );
 }

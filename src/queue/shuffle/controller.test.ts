@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { SourceTrack } from "../../sources";
 import { current, history, upcoming } from "../queue";
-import { QueueController, type QueuePlayer } from "../QueueController";
+import { QueueController, type QueuePlayer, type ShuffleEngine } from "../QueueController";
+import { DEFAULT_WEIGHTS } from "./settings";
+import type { SmartContext } from "./smart";
 import { parseSaved } from "../persistence";
 import type { ShuffleMode } from "./engine";
 
@@ -31,11 +33,11 @@ class FakePlayer implements QueuePlayer {
 }
 
 /** A queue with the Android shuffle engine (a repeatable random source). */
-function setup(mode: ShuffleMode = "classic") {
+function setup(mode: ShuffleMode = "classic", engine: Partial<ShuffleEngine> = {}) {
   const player = new FakePlayer();
   let r = 0.123;
   const random = () => (r = (r * 9301 + 0.49297) % 1);
-  return { player, q: new QueueController(player, random, undefined, { mode: () => mode }) };
+  return { player, q: new QueueController(player, random, undefined, { mode: () => mode, ...engine }) };
 }
 const now = (q: QueueController) => current(q.getState())?.track.sourceId;
 const next = (q: QueueController) => upcoming(q.getState()).map((i) => i.track.sourceId);
@@ -137,5 +139,40 @@ describe("shuffle with the engine (Android)", () => {
       queue: { tracks: tracks(2), index: 0, shuffle: true, repeat: "off", unshuffledOrder: [], shuffleState: { mode: "chaos", seed: -1, cycle: 0.5 } },
     });
     expect(saved?.queue.shuffleState).toBeUndefined();
+  });
+
+  it("Smart orders with your taste and history, seeing what played before in the queue", () => {
+    const seen: string[][] = [];
+    const context = (recent: { track: SourceTrack }[]): SmartContext => {
+      seen.push(recent.map((i) => i.track.sourceId));
+      return { now: 0, profile: null, lastHeard: () => undefined, recent: recent as never, artistSeparation: 2, avoidRepeatsDays: 7, weights: DEFAULT_WEIGHTS };
+    };
+    const { q } = setup("smart", { context });
+    q.playAll(tracks(3));
+    q.next();
+    q.setShuffle(true);
+    expect(q.getState().shuffleState?.mode).toBe("smart");
+    expect(seen.at(-1)).toEqual(["s0"]);
+  });
+
+  it("Shuffle library: shuffles in the mode asked for, whatever mode is chosen", () => {
+    const { q } = setup("classic");
+    q.playAll(tracks(10), { shuffle: true, mode: "smart" });
+    expect(q.getState().shuffleState?.mode).toBe("smart");
+    expect(new Set([now(q), ...next(q)]).size).toBe(10);
+    q.playAll(tracks(4), { shuffle: true });
+    expect(q.getState().shuffleState?.mode).toBe("classic");
+  });
+
+  it("repeat with Smart: the next round is Smart too, every song once", () => {
+    const { player, q } = setup("smart", {
+      context: (recent) => ({ now: 0, profile: null, lastHeard: () => undefined, recent, artistSeparation: 2, avoidRepeatsDays: 7, weights: DEFAULT_WEIGHTS }),
+    });
+    q.playAll(tracks(6), { shuffle: true });
+    q.setRepeat("queue");
+    for (let i = 0; i < 6; i++) player.finish();
+    const s = q.getState();
+    expect(s.shuffleState).toMatchObject({ mode: "smart", cycle: 1 });
+    expect(new Set(s.items.map((i) => i.track.sourceId)).size).toBe(6);
   });
 });

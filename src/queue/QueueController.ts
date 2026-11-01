@@ -2,6 +2,7 @@ import type { SourceTrack } from "../sources";
 import type { PlayerStatus } from "../player/types";
 import * as Q from "./queue";
 import { newSeed, shufflerFor, type ShuffleMode, type ShuffleState } from "./shuffle/engine";
+import type { SmartContext } from "./shuffle/smart";
 
 /** What the controller needs from the player. */
 export interface QueuePlayer {
@@ -29,6 +30,8 @@ export interface QueueSnapshot {
 /** Android: the shuffle engine orders songs, in the mode chosen in the shuffle settings. */
 export interface ShuffleEngine {
   mode(): ShuffleMode;
+  /** Your taste and history for Smart Shuffle (`recent`: what played before, from the queue). */
+  context?(recent: Q.QueueItem[]): SmartContext;
 }
 
 /** Previous restarts the current song when you're further in than this. */
@@ -124,16 +127,17 @@ export class QueueController {
 
   /**
    * Play a list: from `start` (default: the beginning), or with `shuffle: true`
-   * shuffled, songs not heard recently first. `shuffle` also switches the queue's shuffle mode.
+   * shuffled, songs not heard recently first. `shuffle` also switches the queue's shuffle mode;
+   * `mode` shuffles in that mode instead of the chosen one (Android: "Shuffle library" is Smart).
    */
-  playAll = (tracks: SourceTrack[], options: { shuffle?: boolean; start?: number } = {}) => {
+  playAll = (tracks: SourceTrack[], options: { shuffle?: boolean; start?: number; mode?: ShuffleMode } = {}) => {
     if (tracks.length === 0) return;
     let state = this.state;
     if (options.shuffle !== undefined && options.shuffle !== state.shuffle) {
       state = { ...state, shuffle: options.shuffle, unshuffledOrder: [] };
     }
     // A new list starts a new shuffle (new seed, first round).
-    const shuffleState = state.shuffle ? this.freshShuffle() : undefined;
+    const shuffleState = state.shuffle ? this.freshShuffle(options.mode) : undefined;
     const start = options.start ?? (options.shuffle ? null : 0);
     this.chosenDirectly = false;
     const next = Q.playList(state, tracks.map((t) => this.item(t)), start, this.random, this.lastHeard, this.shufflerOf(shuffleState));
@@ -201,7 +205,7 @@ export class QueueController {
         // The engine's next round: the same seed, one round on. The song just heard waits until the end.
         const shuffleState = { ...round, cycle: round.cycle + 1 };
         const last = state.items[state.items.length - 1];
-        const ordered = shufflerFor(shuffleState)(state.items.slice(0, -1), [last]);
+        const ordered = this.shufflerOf(shuffleState)!(state.items.slice(0, -1), [last]);
         state = { ...state, items: [...ordered, last], shuffleState };
       } else {
         state = { ...state, items: Q.shuffleFresh(state.items, this.random, this.lastHeard) };
@@ -222,12 +226,15 @@ export class QueueController {
   }
 
   /** A new shuffle in the engine's current mode (undefined without the engine). */
-  private freshShuffle(): ShuffleState | undefined {
-    return this.engine ? { mode: this.engine.mode(), seed: newSeed(this.random), cycle: 0 } : undefined;
+  private freshShuffle(mode?: ShuffleMode): ShuffleState | undefined {
+    return this.engine ? { mode: mode ?? this.engine.mode(), seed: newSeed(this.random), cycle: 0 } : undefined;
   }
 
+  /** The engine's shuffler; Smart sees what played before this in the queue (and, on a new list, the one before). */
   private shufflerOf(shuffleState: ShuffleState | undefined): Q.Shuffler | undefined {
-    return shuffleState ? shufflerFor(shuffleState) : undefined;
+    if (!shuffleState) return undefined;
+    const recent = Q.history(this.state);
+    return shufflerFor(shuffleState, this.engine?.context?.(recent));
   }
 
   private withShuffleState(s: Q.QueueState, shuffleState: ShuffleState | undefined): Q.QueueState {

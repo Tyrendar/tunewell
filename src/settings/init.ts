@@ -37,11 +37,12 @@ function startReliability(): () => void {
       })
       .catch((e) => console.warn("Couldn't start the equalizer:", e));
   }
-  // Android: the shuffle mode and its settings, as last set.
+  // Android: the shuffle mode and its settings, as last set; your taste, for Smart Shuffle.
   if (platform.isAndroid) {
     void import("../queue/shuffle/settings")
       .then(({ shuffleSettings }) => shuffleSettings.load())
       .catch((e) => console.warn("Couldn't load the shuffle settings:", e));
+    void import("../queue/shuffle/taste").then(({ shuffleTaste }) => shuffleTaste.refresh());
   }
   // Android: speed, pitch, reverb and vocal removal, as last set.
   if (__EQUALIZER__ && soundOutput) {

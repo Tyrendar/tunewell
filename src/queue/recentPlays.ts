@@ -9,7 +9,7 @@ type Played = { source: string; sourceId: string };
 const keyOf = (t: Played) => `${t.source}:${t.sourceId}`;
 
 /**
- * When each song was last heard (a counted play), for the last week: filled from
+ * When each song was last heard (a counted play): filled from
  * listening history at startup and kept up to date as plays are counted.
  */
 export function createRecentPlays(now: () => number = Date.now) {
@@ -23,6 +23,10 @@ export function createRecentPlays(now: () => number = Date.now) {
     lastHeard(track: SourceTrack): number | undefined {
       const at = heardAt.get(keyOf(track));
       return at !== undefined && now() - at < RECENT_MS ? at : undefined;
+    },
+    /** When the song was last heard, however long ago (as far back as the history read). */
+    heardAt(track: Played): number | undefined {
+      return heardAt.get(keyOf(track));
     },
     async load(history: (before: number | null, limit: number) => Promise<{ startedAt: number; track: Played }[]>) {
       try {

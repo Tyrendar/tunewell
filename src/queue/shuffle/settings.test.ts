@@ -10,7 +10,8 @@ describe("shuffle settings", () => {
   });
 
   it("a mode that isn't available yet falls back to Classic", () => {
-    expect(parseShuffleSettings({ mode: "smart" }).mode).toBe("classic");
+    expect(parseShuffleSettings({ mode: "discovery" }).mode).toBe("classic");
+    expect(parseShuffleSettings({ mode: "smart" }).mode).toBe("smart");
   });
 
   it("changes apply at once and are saved shortly after", async () => {
