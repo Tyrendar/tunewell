@@ -7,6 +7,7 @@ from typing import Any, Callable
 
 from . import sponsorblock, updates
 from .lyrics import Lyrics
+from .metadata import Metadata
 from .stream import StreamService
 from .translate import Translator
 from .youtube import YouTubeMusicSource
@@ -23,6 +24,7 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
     translator = Translator()
     streams = StreamService()  # one instance: prefetches and plays share downloads
     playlists = PlaylistJobs()
+    metadata = Metadata()  # one instance: its MusicBrainz rate limit is shared
     return {
         "ping": lambda: "pong",
         "search": source.search,
@@ -39,6 +41,8 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "lyrics": lyrics.lyrics,
         "translate": translator.translate,
         "discover": source.discover,
+        "metadata_artist": metadata.artist,
+        "metadata_track": metadata.track,
         "playlist_start": lambda link: playlists.start(link),
         "playlist_status": lambda job_id: playlists.status(job_id),
         "playlist_cancel": lambda job_id: playlists.cancel(job_id),

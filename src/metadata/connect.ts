@@ -1,0 +1,96 @@
+import { libraryStore } from "../library/useLibrary";
+import { artistKey, artistsOf, trackKey } from "../recommendations/profile";
+import { shuffleTaste } from "../queue/shuffle/taste";
+import { createEnricher, tauriLookups } from "./enricher";
+import { metadataSettings } from "./settings";
+import { metadataStore } from "./store";
+
+/** Artists and songs looked up, at most (your most listened first). */
+const MAX_ARTISTS = 150;
+const MAX_TRACKS = 150;
+/** After startup, and after listening changes: lookups wait this long (startup and playback first). */
+const START_DELAY_MS = 20 * 1000;
+const AFTER_LISTENING_MS = 2 * 60 * 1000;
+/** Views refresh at most this often while lookups come in. */
+const RELOAD_EVERY_MS = 5 * 1000;
+
+let active: ReturnType<typeof createEnricher> | null = null;
+/** Songs per artist sent along, to tell artists of the same name apart. */
+const TITLES = 5;
+
+/** Looks this artist up next (their page was opened), unless known already. `titles`: some of their songs. */
+export function lookUpArtist(name: string, titles: string[] = []) {
+  const key = artistKey(name);
+  if (active && key) active.lookUpSoon({ key, name, titles: titles.slice(0, TITLES) });
+}
+
+/**
+ * Android: starts the music info lookups in the background. What's looked up comes from the
+ * taste profile: the artists you like most, then your best-loved songs.
+ */
+export function connectMetadata(): () => void {
+  let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+  const enricher = (active = createEnricher({
+    ...tauriLookups,
+    async wanted() {
+      await shuffleTaste.refresh();
+      const profile = shuffleTaste.profile();
+      if (!profile) return { artists: [], tracks: [] };
+      // Your songs by each artist (best loved first): proof that MusicBrainz found the right one.
+      const titles = new Map<string, string[]>();
+      for (const t of profile.tracks) {
+        const main = artistsOf(t.signals.track.artistName)[0];
+        const list = main ? (titles.get(artistKey(main)) ?? []) : [];
+        if (main && list.length < TITLES) titles.set(artistKey(main), [...list, t.signals.track.title]);
+      }
+      const artists = [
+        ...profile.artists.slice(0, MAX_ARTISTS).map((a) => ({ key: artistKey(a.name), name: a.name, titles: titles.get(artistKey(a.name)) ?? [] })),
+      ];
+      const tracks = profile.tracks
+        .filter((t) => t.score > 0)
+        .slice(0, MAX_TRACKS)
+        .flatMap((t) => {
+          const artist = artistsOf(t.signals.track.artistName)[0];
+          return artist ? [{ key: trackKey(t.signals.track), artist, title: t.signals.track.title }] : [];
+        });
+      return { artists, tracks };
+    },
+    settings: metadataSettings.getState,
+    keyRejected: () => void metadataSettings.set({ lastfmKeyRejected: true }).catch(() => {}),
+    saved: () => {
+      reloadTimer ??= setTimeout(() => {
+        reloadTimer = null;
+        void metadataStore.reload();
+      }, RELOAD_EVERY_MS);
+    },
+  }));
+
+  let pending: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    pending = null;
+    void Promise.all([metadataSettings.load(), metadataStore.load()]).then(() => enricher.run());
+  }, START_DELAY_MS);
+  // New listening (a play counted, a song saved): new artists may need looking up.
+  const stopLibrary = libraryStore.subscribe(() => {
+    if (pending) clearTimeout(pending);
+    pending = setTimeout(() => {
+      pending = null;
+      void enricher.run();
+    }, AFTER_LISTENING_MS);
+  });
+  // A new Last.fm key, or lookups switched back on: start at once.
+  let last = metadataSettings.getState();
+  const stopSettings = metadataSettings.subscribe(() => {
+    const next = metadataSettings.getState();
+    if ((next.lastfmKey !== last.lastfmKey || (next.enabled && !last.enabled)) && next.enabled) void enricher.run();
+    if (!next.enabled) enricher.stop();
+    last = next;
+  });
+  return () => {
+    active = null;
+    enricher.stop();
+    stopLibrary();
+    stopSettings();
+    if (pending) clearTimeout(pending);
+    if (reloadTimer) clearTimeout(reloadTimer);
+  };
+}

@@ -8,6 +8,7 @@ pub mod app_state;
 pub mod cache;
 pub mod favorites;
 pub mod history;
+pub mod meta;
 mod migrations;
 pub mod models;
 pub mod playlists;

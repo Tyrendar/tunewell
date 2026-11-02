@@ -44,6 +44,13 @@ function startReliability(): () => void {
       .catch((e) => console.warn("Couldn't load the shuffle settings:", e));
     void import("../queue/shuffle/taste").then(({ shuffleTaste }) => shuffleTaste.refresh());
   }
+  // Android: music info (genres, moods, similar artists) looked up in the background.
+  let stopMetadata = () => {};
+  if (platform.isAndroid) {
+    void import("../metadata/connect")
+      .then(({ connectMetadata }) => (stopMetadata = connectMetadata()))
+      .catch((e) => console.warn("Couldn't start the music info lookups:", e));
+  }
   // Android: speed, pitch, reverb and vocal removal, as last set.
   if (__EQUALIZER__ && soundOutput) {
     const output = soundOutput;
@@ -74,6 +81,7 @@ function startReliability(): () => void {
   document.addEventListener("visibilitychange", flushIfHidden);
   window.addEventListener("pagehide", persistence.flush);
   return () => {
+    stopMetadata();
     stopRecovery();
     stopSponsorBlock();
     stopPrefetch();

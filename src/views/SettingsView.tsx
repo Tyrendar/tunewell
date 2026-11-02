@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ApplicationSettings } from "../components/settings/ApplicationSettings";
+import { MusicInfoSettings } from "../components/settings/MusicInfoSettings";
 import { PlaybackSettings } from "../components/settings/PlaybackSettings";
 import { ShuffleSettings } from "../components/settings/ShuffleSettings";
 import { StorageSettings } from "../components/settings/StorageSettings";
@@ -36,6 +37,11 @@ export function SettingsView() {
         <Section id="recommendations" title="Recommendations">
           <TasteSettings />
         </Section>
+        {platform.isAndroid && (
+          <Section id="music-info" title="Music info">
+            <MusicInfoSettings />
+          </Section>
+        )}
         <Section id="storage" title="Storage">
           <StorageSettings />
         </Section>

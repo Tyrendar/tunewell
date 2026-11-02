@@ -30,10 +30,14 @@ fn music_source(app: &tauri::App) -> Arc<dyn MusicSource> {
     {
         use source::android::PythonService;
         let plugin = app.state::<PythonPlugin>().0.clone();
-        Arc::new(source::youtube::YouTubeSource::with_services(
-            PythonService::new("source", plugin.clone()),
-            PythonService::new("audio", plugin),
-        ))
+        Arc::new(
+            source::youtube::YouTubeSource::with_services(
+                PythonService::new("source", plugin.clone()),
+                PythonService::new("audio", plugin.clone()),
+            )
+            // Music info lookups wait on rate limits: their own lane, so searching never waits.
+            .with_metadata_service(PythonService::new("metadata", plugin)),
+        )
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -170,6 +174,14 @@ pub fn run() {
             commands::cache_remove_collection,
             commands::player_invalidate,
             commands::player_prefetch,
+            commands::metadata_lookup,
+            commands::metadata_save_artist,
+            commands::metadata_save_track,
+            commands::metadata_failed,
+            commands::metadata_status,
+            commands::metadata_user_tag,
+            commands::metadata_artists,
+            commands::metadata_tracks,
             commands::cache_get_info,
             commands::cache_set_max_bytes,
             commands::cache_set_expire_days,

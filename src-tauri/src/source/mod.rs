@@ -470,6 +470,13 @@ pub trait MusicSource: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Music metadata (genres, tags, similar artists, release year) from MusicBrainz and
+    /// Last.fm: `kind` "artist" (params: name) or "track" (artist, title); `lastfm_key` in
+    /// the params, when the person has one. Not available by default.
+    fn metadata(&self, _kind: &str, _params: serde_json::Value) -> Result<serde_json::Value, SourceError> {
+        Err(SourceError::new(ErrorCode::Unavailable, "this music source has no metadata lookup"))
+    }
+
     /// Lyrics, or the video's subtitles when there are none (`language`: those subtitles).
     fn lyrics(&self, _source_id: &str, _language: Option<&str>) -> Result<Lyrics, SourceError> {
         Err(SourceError::new(ErrorCode::NotFound, "this music source has no lyrics"))

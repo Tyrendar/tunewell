@@ -16,6 +16,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 /// Opening a stream resolves it with YouTube (typically 2-5 s, including the
 /// server reachability check); the download itself continues in the background.
 const STREAM_TIMEOUT: Duration = Duration::from_secs(30);
+/// A lookup: several MusicBrainz requests a second apart (and a pause when it's busy), and Last.fm's.
+const METADATA_TIMEOUT: Duration = Duration::from_secs(60);
 /// Android fetches this many seconds of the next song ahead of time (the rest when it plays).
 #[cfg(target_os = "android")]
 const PREFETCH_SECONDS: u32 = 30;
@@ -27,19 +29,28 @@ pub struct YouTubeSource<S: Service = Sidecar> {
     service: S,
     /// Streaming and downloads, in a second process so they never block searching.
     audio_service: S,
+    /// Music info lookups (MusicBrainz, Last.fm), when they have their own lane: they wait on
+    /// rate limits and must never hold up searching. Without it they use `service`.
+    metadata_service: Option<S>,
 }
 
 impl<S: Service> YouTubeSource<S> {
     /// A source over already connected services (search/metadata, and streaming).
     pub fn with_services(service: S, audio_service: S) -> Self {
-        Self { service, audio_service }
+        Self { service, audio_service, metadata_service: None }
+    }
+
+    /// Music info lookups on a service of their own (Android).
+    pub fn with_metadata_service(mut self, service: S) -> Self {
+        self.metadata_service = Some(service);
+        self
     }
 }
 
 impl YouTubeSource {
     pub fn new(config: SidecarConfig) -> Self {
         let audio_config = SidecarConfig { name: "audio", ..config.clone() };
-        Self { service: Sidecar::new(config), audio_service: Sidecar::new(audio_config) }
+        Self { service: Sidecar::new(config), audio_service: Sidecar::new(audio_config), metadata_service: None }
     }
 
     /// The development setup: services/.venv Python (or $TUNEWELL_PYTHON).
@@ -226,6 +237,16 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
 
     fn skip_segments(&self, source_id: &str) -> Result<Vec<SkipSegment>, SourceError> {
         self.call("sponsor_segments", json!({ "source_id": source_id.trim() }))
+    }
+
+    fn metadata(&self, kind: &str, params: Value) -> Result<Value, SourceError> {
+        let method = match kind {
+            "artist" => "metadata_artist",
+            "track" => "metadata_track",
+            _ => return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown metadata kind: {kind}"))),
+        };
+        // A few MusicBrainz requests, a second apart, and Last.fm's: the longer timeout.
+        call(self.metadata_service.as_ref().unwrap_or(&self.service), method, params, METADATA_TIMEOUT)
     }
 
     fn lyrics(&self, source_id: &str, language: Option<&str>) -> Result<Lyrics, SourceError> {

@@ -12,6 +12,7 @@ import { playerActions, usePlayerState } from "../player/usePlayer";
 import { queue } from "../queue/useQueue";
 import type { ArtistPage, Release, SourceTrack } from "../sources/types";
 import { buttonRow } from "../components/ui/buttonRow";
+import { ArtistGenres } from "../components/metadata/ArtistGenres";
 import { ChannelView } from "./ChannelView";
 
 const POPULAR_SHOWN = 5;
@@ -99,6 +100,7 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
         <div className="min-w-0 flex-1 basis-60">
           <p className="text-xs font-medium text-muted">Artist</p>
           <h1 className="mt-1 truncate font-display text-4xl font-semibold tracking-tight lg:text-5xl">{page.name}</h1>
+          {platform.isAndroid && <ArtistGenres name={page.name} titles={page.popular.map((t) => t.title)} />}
           {page.description && (
             <p className={`mt-2 max-w-2xl text-sm text-muted ${moreAbout ? "" : "line-clamp-2"}`}>
               {page.description}{" "}

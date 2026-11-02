@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0010_skips.sql"),
     include_str!("../../migrations/0011_keep_offline.sql"),
     include_str!("../../migrations/0012_taste_exclusions.sql"),
+    include_str!("../../migrations/0013_music_metadata.sql"),
 ];
 
 pub fn latest_version() -> i64 {

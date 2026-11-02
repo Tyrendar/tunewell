@@ -83,6 +83,55 @@ pub async fn player_skip_segments(state: State<'_, SourceState>, source_id: Stri
     blocking(move || source.skip_segments(&source_id)).await
 }
 
+/// Looks an artist or song up on MusicBrainz and Last.fm (in the music service): raw tags,
+/// similar artists, release year. The app interprets and saves the answer.
+#[tauri::command]
+pub async fn metadata_lookup(state: State<'_, SourceState>, kind: String, params: serde_json::Value) -> Result<serde_json::Value, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.metadata(&kind, params)).await
+}
+
+#[tauri::command]
+pub async fn metadata_save_artist(app: AppHandle, found: db::meta::ArtistLookup) -> Result<(), CommandError> {
+    with_db(app, move |conn| db::meta::save_artist(conn, &found, db::now_ms())).await
+}
+
+#[tauri::command]
+pub async fn metadata_save_track(app: AppHandle, found: db::meta::TrackLookup) -> Result<(), CommandError> {
+    with_db(app, move |conn| db::meta::save_track(conn, &found, db::now_ms())).await
+}
+
+/// A lookup failed (offline, rate limited): not again before `retry_at`.
+#[tauri::command]
+pub async fn metadata_failed(app: AppHandle, kind: db::meta::Kind, key: String, name: String, retry_at: i64) -> Result<(), CommandError> {
+    with_db(app, move |conn| db::meta::mark_failed(conn, kind, &key, &name, retry_at)).await
+}
+
+#[tauri::command]
+pub async fn metadata_status(app: AppHandle, kind: db::meta::Kind, keys: Vec<String>) -> Result<Vec<db::meta::Status>, CommandError> {
+    with_db(app, move |conn| db::meta::status(conn, kind, &keys)).await
+}
+
+/// Your genre correction on an artist: `on` adds the tag, false removes it, None takes the correction back.
+#[tauri::command]
+pub async fn metadata_user_tag(app: AppHandle, key: String, name: String, tag: String, kind: String, on: Option<bool>) -> Result<(), CommandError> {
+    with_db(app, move |conn| match on {
+        Some(on) => db::meta::set_user_tag(conn, &key, &name, &tag, &kind, on),
+        None => db::meta::clear_user_tag(conn, &key, &tag),
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn metadata_artists(app: AppHandle) -> Result<Vec<db::meta::ArtistMeta>, CommandError> {
+    with_db(app, db::meta::artists).await
+}
+
+#[tauri::command]
+pub async fn metadata_tracks(app: AppHandle, keys: Vec<String>) -> Result<Vec<db::meta::TrackMeta>, CommandError> {
+    with_db(app, move |conn| db::meta::tracks(conn, &keys)).await
+}
+
 /// A song's lyrics, or the subtitles of anything else (`language`: other subtitles).
 #[tauri::command]
 pub async fn player_lyrics(state: State<'_, SourceState>, source_id: String, language: Option<String>) -> Result<crate::source::Lyrics, SourceError> {
@@ -945,9 +994,9 @@ pub fn system_now_playing(app: AppHandle, text: Option<String>) {
 /// State keys the UI may save between runs.
 #[cfg(not(target_os = "android"))]
 const STATE_KEYS: &[&str] = &["playback", "recommendations", "following"];
-/// Android also keeps its equalizer, sound effects and shuffle settings.
+/// Android also keeps its equalizer, sound effects, shuffle and music-info (Last.fm key) settings.
 #[cfg(target_os = "android")]
-const STATE_KEYS: &[&str] = &["playback", "recommendations", "following", "eq", "sound", "shuffle"];
+const STATE_KEYS: &[&str] = &["playback", "recommendations", "following", "eq", "sound", "shuffle", "metadata"];
 
 #[tauri::command]
 pub async fn state_get(app: AppHandle, key: String) -> Result<Option<serde_json::Value>, CommandError> {
