@@ -13,6 +13,9 @@ import { queue } from "../queue/useQueue";
 import type { ArtistPage, Release, SourceTrack } from "../sources/types";
 import { buttonRow } from "../components/ui/buttonRow";
 import { ArtistGenres } from "../components/metadata/ArtistGenres";
+import { SimilarArtists } from "../components/metadata/ArtistPicks";
+import { useMetadata } from "../metadata/store";
+import { artistKey } from "../recommendations/profile";
 import { ChannelView } from "./ChannelView";
 
 const POPULAR_SHOWN = 5;
@@ -22,6 +25,7 @@ const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 /** An artist's page: popular songs, albums, singles, songs they appear on, similar artists. */
 export function ArtistView({ artist, onNavigate }: ViewProps) {
   const s = useArtistState();
+  const meta = useMetadata();
   const [showAllPopular, setShowAllPopular] = useState(false);
   const [moreAbout, setMoreAbout] = useState(false);
   const [openRelease, setOpenRelease] = useState<string | null>(null);
@@ -81,6 +85,7 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
   }
 
   const popular = showAllPopular ? page.popular : page.popular.slice(0, POPULAR_SHOWN);
+  const hasMetaSimilar = (meta.byKey.get(artistKey(page.name))?.similar.length ?? 0) > 0;
   const toggleRelease = (r: Release) => {
     // On a phone the tracks would open below every cover, out of sight: the album gets its own page.
     if (platform.isTouch) return onNavigate("collection", { kind: "album", id: r.id, title: r.title });
@@ -161,7 +166,9 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
         </Section>
       )}
 
-      {page.related.length > 0 && (
+      {/* Android: Last.fm's similar artists with what they share, once known; until then the source's. */}
+      {platform.isAndroid && <SimilarArtists name={page.name} related={page.related} onNavigate={onNavigate} />}
+      {page.related.length > 0 && !(platform.isAndroid && hasMetaSimilar) && (
         <Section title="Similar artists">
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-5">
             {page.related.map((a) => (

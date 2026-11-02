@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { ReleaseShelf, Shelf, TrackShelf } from "../components/home/Shelves";
+import { ArtistsForYouShelf } from "../components/metadata/ArtistPicks";
 import { EmptyState } from "../components/ui/EmptyState";
 import { HomeIcon } from "../components/ui/icons";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -92,6 +93,7 @@ export function HomeView({ onNavigate }: ViewProps) {
             tracks={recs.recommended}
             action={platform.isTouch ? refreshLink : undefined}
           />
+          {platform.isAndroid && <ArtistsForYouShelf onNavigate={onNavigate} />}
           {recs.becauseYouListen && (
             <TrackShelf title={`Because you listen to ${recs.becauseYouListen.artist}`} tracks={recs.becauseYouListen.tracks} />
           )}

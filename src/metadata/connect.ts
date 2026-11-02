@@ -1,6 +1,7 @@
 import { libraryStore } from "../library/useLibrary";
 import { artistKey, artistsOf, trackKey } from "../recommendations/profile";
 import { shuffleTaste } from "../queue/shuffle/taste";
+import { artistsForYou, genreTaste } from "./discovery";
 import { createEnricher, tauriLookups } from "./enricher";
 import { metadataSettings } from "./settings";
 import { metadataStore } from "./store";
@@ -8,6 +9,8 @@ import { metadataStore } from "./store";
 /** Artists and songs looked up, at most (your most listened first). */
 const MAX_ARTISTS = 150;
 const MAX_TRACKS = 150;
+/** Artists you might like, looked up too. */
+const MAX_CANDIDATES = 40;
 /** After startup, and after listening changes: lookups wait this long (startup and playback first). */
 const START_DELAY_MS = 20 * 1000;
 const AFTER_LISTENING_MS = 2 * 60 * 1000;
@@ -43,8 +46,13 @@ export function connectMetadata(): () => void {
         const list = main ? (titles.get(artistKey(main)) ?? []) : [];
         if (main && list.length < TITLES) titles.set(artistKey(main), [...list, t.signals.track.title]);
       }
+      // Then artists you might like (similar to yours): their genres decide whether they're for you.
+      const picks = artistsForYou(profile, metadataStore.getState().byKey, metadataStore.tagsOf, genreTaste(profile, metadataStore.tagsOf), {
+        limit: MAX_CANDIDATES,
+      });
       const artists = [
         ...profile.artists.slice(0, MAX_ARTISTS).map((a) => ({ key: artistKey(a.name), name: a.name, titles: titles.get(artistKey(a.name)) ?? [] })),
+        ...picks.map((p) => ({ key: p.key, name: p.name })),
       ];
       const tracks = profile.tracks
         .filter((t) => t.score > 0)
