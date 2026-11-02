@@ -159,3 +159,75 @@ export function explainPick(pick: Pick<ArtistPick, "because" | "youLike">, label
   const liked = pick.youLike[0] ? label(pick.youLike[0]) : "";
   return [similar, liked].filter(Boolean).join(" · ");
 }
+
+export interface GenreExploration {
+  /** More of a genre you like: artists in it you don't play yet. */
+  deeper: { genre: string; artists: string[] } | null;
+  /** A genre next to one you like that you hardly play, and artists in it. */
+  next: { genre: string; near: string; artists: string[] } | null;
+}
+
+/** How strongly a tag must describe an artist for them to stand for it. */
+const GENRE_ARTIST_MIN = 0.4;
+/** A genre you play less than this (of your top) is new ground. */
+const NEW_GROUND = 0.3;
+const GENRE_ARTISTS = 6;
+
+/**
+ * Genre exploration, from the music info known locally:
+ *  - deeper: one of your top genres (a different one each day), with artists in it new to you;
+ *  - next: a genre that often goes with it (tagged on the same artists) or shares its parent,
+ *    that you hardly play, with artists in it.
+ * Related genres come from co-occurrence: genres tagged together on many artists are neighbours.
+ */
+export function genreExploration(
+  taste: ReadonlyMap<string, TasteTag>,
+  all: ReadonlyMap<string, ArtistMeta>,
+  tagsOf: (name: string) => ArtistTag[],
+  isNew: (key: string) => boolean,
+  day = 0,
+): GenreExploration {
+  // Your top genres, subgenres favoured over their broad parents.
+  const tops = [...taste.values()]
+    .filter((t) => t.kind === "genre")
+    .sort((a, b) => b.score * (1 + 0.3 * ancestors(b.tag).length) - a.score * (1 + 0.3 * ancestors(a.tag).length))
+    .slice(0, 3);
+  if (tops.length === 0) return { deeper: null, next: null };
+  const genre = tops[day % tops.length].tag;
+
+  const metas = [...all.values()];
+  const tagged = metas.map((m) => ({ m, tags: tagsOf(m.name).filter((t) => t.kind === "genre") }));
+  const artistsIn = (g: string) =>
+    tagged
+      .flatMap(({ m, tags }) => {
+        const w = tags.find((t) => t.tag === g)?.weight ?? 0;
+        return w >= GENRE_ARTIST_MIN && isNew(m.key) ? [{ name: m.name, w }] : [];
+      })
+      .sort((a, b) => b.w - a.w)
+      .slice(0, GENRE_ARTISTS)
+      .map((a) => a.name);
+
+  // Neighbours: tagged together with it, weighted; or sharing its parent.
+  const related = new Map<string, number>();
+  const family = new Set([genre, ...ancestors(genre)]);
+  for (const { tags } of tagged) {
+    const here = tags.find((t) => t.tag === genre);
+    if (!here) continue;
+    for (const t of tags) if (!family.has(t.tag) && !ancestors(t.tag).includes(genre)) related.set(t.tag, (related.get(t.tag) ?? 0) + here.weight * t.weight);
+  }
+  const parent = ancestors(genre)[0];
+  if (parent) {
+    for (const { tags } of tagged) for (const t of tags) if (t.tag !== genre && ancestors(t.tag)[0] === parent) related.set(t.tag, (related.get(t.tag) ?? 0) + 0.5 * t.weight);
+  }
+  const neighbour = [...related]
+    .filter(([g]) => (taste.get(g)?.score ?? 0) < NEW_GROUND)
+    .sort((a, b) => b[1] - a[1])
+    .map(([g]) => g)
+    .find((g) => artistsIn(g).length > 0);
+
+  const deeper = artistsIn(genre);
+  return {
+    deeper: deeper.length > 0 ? { genre, artists: deeper } : null,
+    next: neighbour ? { genre: neighbour, near: genre, artists: artistsIn(neighbour) } : null,
+  };
+}

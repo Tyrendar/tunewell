@@ -46,6 +46,7 @@ export function TrackShelf({
   tracks,
   action,
   isNew,
+  reasonOf,
 }: {
   title: string;
   subtitle?: string;
@@ -53,6 +54,8 @@ export function TrackShelf({
   action?: ReactNode;
   /** Songs or videos to mark "New". */
   isNew?: (t: SourceTrack) => boolean;
+  /** Why each song is here ("Similar to Portishead · Trip hop"), shown under it. */
+  reasonOf?: (t: SourceTrack) => string | undefined;
 }) {
   const p = usePlayerState();
   if (tracks.length === 0) return null;
@@ -79,6 +82,7 @@ export function TrackShelf({
             <p className="truncate text-xs text-muted">
               <ArtistLinks track={t} />
             </p>
+            {reasonOf?.(t) && <p className="mt-0.5 line-clamp-2 text-[11px] leading-tight text-muted/80">{reasonOf(t)}</p>}
           </li>
         );
       })}

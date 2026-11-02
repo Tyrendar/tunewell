@@ -1,4 +1,5 @@
 import { libraryStore } from "../library/useLibrary";
+import { recommendationsStore } from "../recommendations/store";
 import { artistKey, artistsOf, trackKey } from "../recommendations/profile";
 import { shuffleTaste } from "../queue/shuffle/taste";
 import { artistsForYou, genreTaste } from "./discovery";
@@ -16,6 +17,9 @@ const START_DELAY_MS = 20 * 1000;
 const AFTER_LISTENING_MS = 2 * 60 * 1000;
 /** Views refresh at most this often while lookups come in. */
 const RELOAD_EVERY_MS = 5 * 1000;
+/** Recommendations are made again after this many lookups, at most this often. */
+const RECS_AFTER_SAVES = 15;
+const RECS_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 let active: ReturnType<typeof createEnricher> | null = null;
 /** Songs per artist sent along, to tell artists of the same name apart. */
@@ -33,6 +37,8 @@ export function lookUpArtist(name: string, titles: string[] = []) {
  */
 export function connectMetadata(): () => void {
   let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+  let savedSinceRecs = 0;
+  let recsRebuiltAt = Date.now();
   const enricher = (active = createEnricher({
     ...tauriLookups,
     async wanted() {
@@ -66,6 +72,12 @@ export function connectMetadata(): () => void {
     settings: metadataSettings.getState,
     keyRejected: () => void metadataSettings.set({ lastfmKeyRejected: true }).catch(() => {}),
     saved: () => {
+      // Enough newly known artists: recommendations are made again with them (not too often).
+      if (++savedSinceRecs >= RECS_AFTER_SAVES && Date.now() - recsRebuiltAt > RECS_MIN_INTERVAL_MS) {
+        savedSinceRecs = 0;
+        recsRebuiltAt = Date.now();
+        void recommendationsStore.refresh();
+      }
       reloadTimer ??= setTimeout(() => {
         reloadTimer = null;
         void metadataStore.reload();

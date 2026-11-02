@@ -3,10 +3,11 @@ import { useSyncExternalStore } from "react";
 import { artistApi } from "../artists/artistStore";
 import { followStore } from "../artists/followStore";
 import { errorMessage } from "../lib/errors";
+import { platform } from "../platform";
 import { toSourceError } from "../sources/tauriSource";
 import type { DiscoverFeed, SourceTrack } from "../sources/types";
-import { recommend, RECOMMENDATIONS_VERSION, type RecSource, type Recommendations } from "./engine";
-import { buildProfile, type TrackSignals } from "./profile";
+import { recommend, RECOMMENDATIONS_VERSION, type MusicInfo, type RecSource, type Recommendations } from "./engine";
+import { buildProfile, type TasteProfile, type TrackSignals } from "./profile";
 
 /** Recommendations are rebuilt in the background when older than this. */
 export const REFRESH_AFTER_MS = 12 * 60 * 60 * 1000;
@@ -18,6 +19,8 @@ export interface RecommendationsDeps {
   /** Names of the artists you follow (they count toward your taste). */
   followed?(): Promise<string[]>;
   source: RecSource;
+  /** Music info (Android): genres, similar artists and your genre taste, for the profile being used. */
+  music?(profile: TasteProfile): Promise<MusicInfo | null>;
   now?: () => number;
 }
 
@@ -58,7 +61,9 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
     try {
       const [signals, followed] = await Promise.all([deps.signals(), deps.followed?.().catch(() => []) ?? []]);
       const profile = buildProfile(signals, { followed });
-      const recs = await recommend(profile, deps.source, state.recs?.shown ?? {}, now());
+      // Without music info (not looked up yet, or unavailable), recommendations are made as before.
+      const music = (await deps.music?.(profile).catch(() => null)) ?? undefined;
+      const recs = await recommend(profile, deps.source, state.recs?.shown ?? {}, now(), Math.random, music);
       set({ recs });
       await deps.save(recs).catch((e) => console.warn("Couldn't save recommendations:", e));
     } catch (e) {
@@ -141,6 +146,7 @@ export const recommendationsStore = createRecommendationsStore({
     return followStore.getState().artists.map((a) => a.name);
   },
   source: tauriRecSource,
+  music: platform.isAndroid ? (profile) => import("../metadata/musicInfo").then((m) => m.musicInfoFor(profile)) : undefined,
 });
 
 export function useRecommendations() {

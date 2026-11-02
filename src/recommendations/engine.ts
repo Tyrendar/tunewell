@@ -13,6 +13,24 @@ export interface RecSource {
 
 export type Pool = "familiar" | "adjacent" | "explore";
 
+/**
+ * Music info (Android): what MusicBrainz and Last.fm say about artists, and your genre taste.
+ * Optional: without it, recommendations are made as before.
+ */
+export interface MusicInfo {
+  /** Last.fm's similar artists of one of yours (0..1 how alike). */
+  similar(name: string): { name: string; match: number }[];
+  /** 0..1: how much you like the artist's genres, moods and scene; null when nothing is known. */
+  preference(name: string): number | null;
+  /** The artist's tag you like most, as it reads ("Trip hop"), for reasons. */
+  likedTag(name: string): string | null;
+  /** Genre exploration: more of a genre you like, and the genre next to it (artists new to you). */
+  explore(day: number): {
+    deeper: { genre: string; artists: string[] } | null;
+    next: { genre: string; near: string; artists: string[] } | null;
+  };
+}
+
 export const SIZES = { recommended: 20, section: 12, releases: 20 };
 /** Share of "Recommended for you" from each pool (about 70 / 20 / 10). */
 export const MIX: Record<Pool, number> = { familiar: 14, adjacent: 4, explore: 2 };
@@ -59,6 +77,11 @@ export interface Recommendations {
   newReleases: { fromYourArtists: ReleaseItem[]; albums: ReleaseItem[]; singles: ReleaseItem[]; trending: SourceTrack[] };
   /** When each song was shown (for not repeating the same ones), kept two weeks. */
   shown: Record<string, number[]>;
+  /** Why each song is recommended ("Similar to Portishead · Trip hop"), by song (source:id). */
+  reasons?: Record<string, string>;
+  /** Music info (Android): more of a genre you like, and a genre next to it. */
+  genreDeeper?: { genre: string; tracks: SourceTrack[] } | null;
+  genreNext?: { genre: string; near: string; tracks: SourceTrack[] } | null;
 }
 
 interface Candidate {
@@ -85,7 +108,14 @@ export const RANK = {
   closeness: 0.25,
   /** A little variety between rebuilds; small next to the reasons above. */
   jitter: 0.05,
+  /** Music info: an artist new to you, in genres you like (or not), moves up (or down) this much. */
+  genre: 0.4,
+  /** A Last.fm similar artist counts this much against one the source names (which has songs to go by). */
+  lastfmSimilar: 1.5,
 };
+/** Genre sections: artists asked for, and songs taken from each. */
+const GENRE_ARTISTS_ASKED = 4;
+const GENRE_SONGS_EACH = 3;
 
 const mainArtist = (t: SourceTrack) => artistKey(t.artistRefs?.[0]?.name ?? artistsOf(t.artist)[0] ?? "");
 
@@ -103,6 +133,7 @@ export async function recommend(
   previouslyShown: Record<string, number[]>,
   now: number,
   random: () => number = Math.random,
+  music?: MusicInfo,
 ): Promise<Recommendations> {
   const known = new Set(profile.artists.map((a) => artistKey(a.name)));
   const topArtists = profile.artists.slice(0, LIMITS.topArtists);
@@ -124,9 +155,16 @@ export async function recommend(
   // 2. Similar artists (adjacent), and their similar artists (exploration). An artist named
   //    by several of yours, or by the ones you like most, comes first.
   const weightOf = (p: ArtistPage) => (profile.artists.find((a) => artistKey(a.name) === artistKey(p.name))?.score ?? 0) / maxArtistScore;
-  const similar = rankSimilar(okPages, known, weightOf);
+  const similar = withLastfmSimilar(rankSimilar(okPages, known, weightOf), music, topArtists, known, maxArtistScore);
   const adjacentPages = (await Promise.all(similar.slice(0, LIMITS.similarArtists).map((a) => settled(source.artist({ name: a.name, id: a.id })))))
     .filter((p): p is ArtistPage => p !== null);
+  // Genre exploration (music info): pages of artists in a genre you like, and in the one next to it.
+  const exploration = music?.explore(Math.floor(now / DAY)) ?? { deeper: null, next: null };
+  const genrePagesWork = Promise.all(
+    [exploration.deeper, exploration.next].map((g) =>
+      g ? Promise.all(g.artists.slice(0, GENRE_ARTISTS_ASKED).map((name) => settled(source.artist({ name, id: null })))) : Promise.resolve([]),
+    ),
+  );
   const firstDegree = new Set(similar.map((a) => artistKey(a.name)));
   const secondDegree = rankSimilar(adjacentPages, new Set([...known, ...firstDegree]), () => 0.5);
   const explorePages = (await Promise.all(secondDegree.slice(0, LIMITS.exploreArtists).map((a) => settled(source.artist({ name: a.name, id: a.id })))))
@@ -135,12 +173,17 @@ export async function recommend(
   // 3. Candidates, classified by how familiar their main artist is.
   const poolOf = (t: SourceTrack): Pool => (known.has(mainArtist(t)) ? "familiar" : firstDegree.has(mainArtist(t)) ? "adjacent" : "explore");
   const similarStrength = new Map(similar.map((a) => [artistKey(a.name), a.weight / Math.max(1e-9, similar[0]?.weight ?? 1)]));
+  // Music info: an artist new to you is closer the more you like their genres (and further if you avoid them).
+  const genreLift = (t: SourceTrack) => {
+    const liking = music?.preference(mainName(t));
+    return liking === null || liking === undefined ? 0 : RANK.genre * (liking - 0.3);
+  };
   const affinityOf = (t: SourceTrack): number => {
     const a = profile.artists.find((x) => artistKey(x.name) === mainArtist(t));
     if (a) return Math.min(1, a.score / maxArtistScore);
     // A similar artist: closer the more (and the more liked) of your artists name them.
-    if (firstDegree.has(mainArtist(t))) return 0.3 + 0.25 * (similarStrength.get(mainArtist(t)) ?? 0);
-    return 0.2;
+    if (firstDegree.has(mainArtist(t))) return Math.max(0.05, 0.3 + 0.25 * (similarStrength.get(mainArtist(t)) ?? 0) + genreLift(t));
+    return Math.max(0.05, 0.2 + genreLift(t));
   };
   // Only songs with a reason to be here: your artists, their similar artists, and songs like
   // yours. (Charts and trending songs have their own section; mixed in, they felt random.)
@@ -187,6 +230,36 @@ export async function recommend(
   const recommended = mixPools(ranked, used);
   const rediscover = rediscoverTracks(profile, shown, now);
 
+  // Genre sections: popular songs of artists in the genre, new to you, at most two each.
+  const [deeperPages, nextPages] = await genrePagesWork;
+  const genreSongs = (pages: (ArtistPage | null)[]) =>
+    take(
+      pages
+        .filter((p): p is ArtistPage => p !== null)
+        .flatMap((p) => p.popular.slice(0, GENRE_SONGS_EACH))
+        .map((track): Candidate => ({ track, key: trackKey(track), pool: "explore", affinity: 0, viaArtists: new Set(), viaSeeds: new Set(), support: 1, closeness: 0 }))
+        .filter((c) => !known.has(mainArtist(c.track)) && allowed(c, profile, shown)),
+      SIZES.section,
+      used,
+    ).map((c) => c.track);
+  const deeperTracks = exploration.deeper ? genreSongs(deeperPages) : [];
+  const nextTracks = exploration.next ? genreSongs(nextPages) : [];
+
+  // Why each song is here.
+  const seedTitles = new Map(seeds.map((s) => [trackKey(s), s.title]));
+  const reasons: Record<string, string> = {};
+  const explain = (track: SourceTrack, why: string) => {
+    const liked = music?.likedTag(mainName(track));
+    reasons[trackKey(track)] = liked && !why.includes(liked) ? `${why} · ${liked}` : why;
+  };
+  for (const c of ranked) {
+    const seed = [...c.viaSeeds].map((k) => seedTitles.get(k)).find(Boolean);
+    const via = [...c.viaArtists][0] ?? similar.find((a) => artistKey(a.name) === mainArtist(c.track))?.via ?? viaArtistName(mainArtist(c.track), okPages);
+    explain(c.track, seed ? `Like “${seed}”` : c.pool === "familiar" ? `You often play ${mainName(c.track)}` : via ? `Similar to ${via}` : "New to you");
+  }
+  if (exploration.deeper) deeperTracks.forEach((t) => explain(t, `More ${exploration.deeper!.genre}`));
+  if (exploration.next) nextTracks.forEach((t) => explain(t, `Next to ${exploration.next!.near}`));
+
   const result: Recommendations = {
     version: RECOMMENDATIONS_VERSION,
     generatedAt: now,
@@ -197,8 +270,22 @@ export async function recommend(
     rediscover,
     newReleases: newReleases(profile, okPages, feed, now),
     shown,
+    ...(music && {
+      reasons,
+      genreDeeper: exploration.deeper && deeperTracks.length > 0 ? { genre: exploration.deeper.genre, tracks: deeperTracks } : null,
+      genreNext:
+        exploration.next && nextTracks.length > 0 ? { genre: exploration.next.genre, near: exploration.next.near, tracks: nextTracks } : null,
+    }),
   };
-  for (const t of [...result.recommended, ...(result.becauseYouListen?.tracks ?? []), ...(result.moreLikeThis?.tracks ?? []), ...discover, ...rediscover]) {
+  for (const t of [
+    ...result.recommended,
+    ...(result.becauseYouListen?.tracks ?? []),
+    ...(result.moreLikeThis?.tracks ?? []),
+    ...discover,
+    ...rediscover,
+    ...deeperTracks,
+    ...nextTracks,
+  ]) {
     (shown[trackKey(t)] ??= []).push(now);
   }
   return result;
@@ -283,6 +370,44 @@ function rankSimilar(pages: ArtistPage[], exclude: Set<string>, weightOf: (page:
   }
   return [...counts.values()].sort((a, b) => b.weight - a.weight);
 }
+
+/**
+ * Adds Last.fm's similar artists (music info) to the source's: named by more of your artists,
+ * and liked ones, first, as there. Each keeps which of yours named it most (`via`).
+ */
+function withLastfmSimilar(
+  fromSource: { id: string; name: string; count: number; weight: number }[],
+  music: MusicInfo | undefined,
+  topArtists: TasteProfile["artists"],
+  known: Set<string>,
+  maxArtistScore: number,
+): { id: string | null; name: string; count: number; weight: number; via?: string }[] {
+  if (!music) return fromSource;
+  const all = new Map<string, { id: string | null; name: string; count: number; weight: number; via?: string; best: number }>(
+    fromSource.map((a) => [artistKey(a.name), { ...a, best: 0 }]),
+  );
+  for (const mine of topArtists) {
+    const liking = mine.score / maxArtistScore;
+    for (const s of music.similar(mine.name)) {
+      const k = artistKey(s.name);
+      if (!k || known.has(k) || s.match <= 0) continue;
+      const entry = all.get(k) ?? { id: null, name: s.name, count: 0, weight: 0, best: 0 };
+      const add = RANK.lastfmSimilar * s.match * (0.5 + liking);
+      entry.count++;
+      entry.weight += add;
+      if (add > entry.best) [entry.best, entry.via] = [add, mine.name];
+      all.set(k, entry);
+    }
+  }
+  return [...all.values()].sort((a, b) => b.weight - a.weight).map(({ best: _best, ...a }) => a);
+}
+
+/** Which of your artists' pages lists this artist (key) as similar. */
+function viaArtistName(key: string, ownPages: ArtistPage[]): string | undefined {
+  return ownPages.find((p) => p.related.some((r) => artistKey(r.name) === key))?.name;
+}
+
+const mainName = (t: SourceTrack) => t.artistRefs?.[0]?.name ?? artistsOf(t.artist)[0] ?? "";
 
 /** Which of the person's artists lists this artist as similar. */
 function viaArtistOf(page: ArtistPage, ownPages: ArtistPage[]): string | undefined {

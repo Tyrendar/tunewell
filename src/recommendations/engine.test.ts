@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryTrack } from "../library/types";
 import type { ArtistPage, DiscoverFeed, Release, SourceTrack } from "../sources/types";
-import { MIX, recommend, type RecSource } from "./engine";
+import { MIX, recommend, type MusicInfo, type RecSource } from "./engine";
 import { artistKey, buildProfile, trackKey, type TrackSignals } from "./profile";
 
 const NOW = new Date(2026, 9, 8, 12).getTime();
@@ -280,5 +280,58 @@ describe("recommendations", () => {
     const recs = await recommend(buildProfile([]), world().source, {}, NOW, fixed);
     expect([recs.becauseYouListen, recs.moreLikeThis, recs.rediscover]).toEqual([null, null, []]);
     expect(recs.newReleases.trending.length).toBeGreaterThan(0);
+  });
+});
+
+describe("with music info (Android)", () => {
+  const music = (overrides: Partial<MusicInfo> = {}): MusicInfo => ({
+    similar: (name) => (name === "Radiohead" ? [{ name: "Burial", match: 1 }, { name: "Radiohead", match: 1 }] : []),
+    preference: (name) => (name === "Burial" ? 0.9 : name === "Thom Yorke" ? 0 : null),
+    likedTag: (name) => (name === "Burial" || name === "Massive Attack" ? "Electronic" : null),
+    explore: () => ({
+      deeper: { genre: "Trip hop", artists: ["Massive Attack"] },
+      next: { genre: "Dubstep", near: "Trip hop", artists: ["Burial", "Radiohead"] },
+    }),
+    ...overrides,
+  });
+
+  it("without it, recommendations are made exactly as before (no reasons, no genre sections)", async () => {
+    const { source } = world();
+    const recs = await recommend(PROFILE, source, {}, NOW, () => 0.5);
+    expect(recs.reasons).toBeUndefined();
+    expect(recs.genreDeeper).toBeUndefined();
+  });
+
+  it("Last.fm's similar artists are explored too, and every song says why it's here", async () => {
+    const { source, calls } = world();
+    const recs = await recommend(PROFILE, source, {}, NOW, () => 0.5, music());
+    expect(calls).toContain("artist Burial");
+    const all = [...recs.recommended, ...recs.discover, ...(recs.becauseYouListen?.tracks ?? [])];
+    const burial = all.find((t) => t.artist === "Burial");
+    expect(burial).toBeDefined();
+    expect(recs.reasons?.[trackKey(burial!)]).toMatch(/Electronic/);
+    for (const t of recs.recommended) expect(recs.reasons?.[trackKey(t)]).toBeTruthy();
+    const familiar = recs.recommended.find((t) => t.artist === "Radiohead");
+    if (familiar) expect(recs.reasons?.[trackKey(familiar)]).toMatch(/Like “|You often play Radiohead/);
+  });
+
+  it("genre exploration: more of a genre you like, and the one next to it, with artists new to you only", async () => {
+    const { source } = world();
+    const recs = await recommend(PROFILE, source, {}, NOW, () => 0.5, music());
+    expect(recs.genreDeeper?.genre).toBe("Trip hop");
+    expect(recs.genreDeeper?.tracks.every((t) => t.artist === "Massive Attack")).toBe(true);
+    expect(recs.reasons?.[trackKey(recs.genreDeeper!.tracks[0])]).toBe("More Trip hop · Electronic");
+    expect(recs.genreNext?.tracks.some((t) => t.artist === "Radiohead")).toBe(false); // you know Radiohead
+    const shownAgain = new Set([...recs.recommended, ...recs.discover].map(trackKey));
+    expect(recs.genreDeeper!.tracks.some((t) => shownAgain.has(trackKey(t)))).toBe(false); // each song in one section
+  });
+
+  it("an artist in genres you avoid moves down; one in genres you like moves up", async () => {
+    const { source } = world();
+    const liked = await recommend(PROFILE, source, {}, NOW, () => 0.5, music({ preference: (n) => (n === "Thom Yorke" ? 1 : null) }));
+    const avoided = await recommend(PROFILE, source, {}, NOW, () => 0.5, music({ preference: (n) => (n === "Thom Yorke" ? 0 : null) }));
+    const rank = (r: typeof liked) => r.recommended.findIndex((t) => t.artist === "Thom Yorke");
+    const at = (r: typeof liked) => (rank(r) < 0 ? Infinity : rank(r));
+    expect(at(liked)).toBeLessThanOrEqual(at(avoided));
   });
 });

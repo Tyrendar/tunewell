@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryTrack } from "../library/types";
 import { buildProfile, type TrackSignals } from "../recommendations/profile";
-import { artistsForYou, explainPick, genreTaste, sharedTags, tastePreference } from "./discovery";
+import { artistsForYou, explainPick, genreExploration, genreTaste, sharedTags, tastePreference } from "./discovery";
 import { effectiveTags, type ArtistMeta, type ArtistTag } from "./store";
 import { tagLabel, type Tag } from "./tags";
 
@@ -103,5 +103,29 @@ describe("helpers", () => {
     expect(sharedTags(a, b)).toEqual(["dark", "trip hop"]);
     expect(tastePreference([], new Map())).toBeNull();
     expect(tastePreference(a, new Map([["trip hop", { tag: "trip hop", kind: "genre", score: 1 }]]))).toBeCloseTo(1 / 1.5);
+  });
+});
+
+describe("genre exploration", () => {
+  it("more of your genre, and a neighbour you hardly play (tagged together on artists), with artists new to you", () => {
+    const { all, tagsOf, taste } = world(
+      [
+        meta("Hichkas", [tag("persian rap", "genre")]),
+        meta("Yas", [tag("persian rap", "genre")]),
+        meta("Shayea", [tag("persian rap", "genre"), tag("persian trap", "genre", 0.8)]),
+        meta("Sepehr", [tag("persian trap", "genre")]),
+        meta("Coldplay", [tag("pop rock", "genre")]),
+      ],
+      [song("Hichkas", "a", 30)],
+    );
+    const isNew = (key: string) => key !== "hichkas";
+    const found = genreExploration(taste, all, tagsOf, isNew);
+    expect(found.deeper).toEqual({ genre: "persian rap", artists: ["Yas", "Shayea"] });
+    expect(found.next).toEqual({ genre: "persian trap", near: "persian rap", artists: ["Sepehr", "Shayea"] });
+  });
+
+  it("nothing known about your taste yet: nothing to explore", () => {
+    const { all, tagsOf, taste } = world([meta("X", [])], []);
+    expect(genreExploration(taste, all, tagsOf, () => true)).toEqual({ deeper: null, next: null });
   });
 });
