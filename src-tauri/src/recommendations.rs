@@ -84,6 +84,75 @@ pub fn set_playlist_excluded(conn: &Connection, playlist_id: i64, excluded: bool
     Ok(())
 }
 
+/// Kinds of intent recorded (anything else is refused).
+pub const INTENTS: &[&str] = &["search_play", "play_next", "queue_add"];
+
+/// You searched for this song and played it, or queued it yourself: saved with its details if needed.
+pub fn record_intent(conn: &Connection, track: &SourceTrack, kind: &str, at: i64) -> db::Result<()> {
+    if !INTENTS.contains(&kind) {
+        return Err(DbError::Invalid("unknown intent"));
+    }
+    atomic(conn, |tx| {
+        let saved = tracks::upsert_track(tx, &NewTrack::from(track))?;
+        tx.execute("INSERT INTO taste_intents (track_id, kind, at) VALUES (?1, ?2, ?3)", params![saved.id, kind, at])?;
+        Ok(())
+    })
+}
+
+/// One listen, skip, favourite, playlist addition or intent, when it happened.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TasteEvent {
+    pub track_id: i64,
+    pub at: i64,
+    /// play: listened ms; skip: listened ms before leaving; others: 0.
+    pub listened_ms: i64,
+    /// play: heard to the end. add: imported with a playlist.
+    pub flag: bool,
+    /// intents: search_play, play_next, queue_add.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// Everything the taste profile is made of, with times: the songs (as `signals` describes them,
+/// including what's left out), and every event, oldest first. Lets the app weigh recent
+/// listening more, tell quick skips from late ones, and work out the profile as it was at any
+/// past moment (to measure how well it predicts what you play next).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TasteEvents {
+    pub signals: Vec<TrackSignals>,
+    pub plays: Vec<TasteEvent>,
+    pub skips: Vec<TasteEvent>,
+    pub favorites: Vec<TasteEvent>,
+    pub adds: Vec<TasteEvent>,
+    pub intents: Vec<TasteEvent>,
+}
+
+/// Events kept per kind at most (the latest).
+const MAX_EVENTS: i64 = 20_000;
+
+pub fn taste_events(conn: &Connection, now: i64) -> db::Result<TasteEvents> {
+    let events = |sql: &str| -> db::Result<Vec<TasteEvent>> {
+        let mut stmt = conn.prepare(&format!("SELECT * FROM ({sql} ORDER BY at DESC LIMIT ?1) ORDER BY at"))?;
+        let rows = stmt.query_map([MAX_EVENTS], |r| {
+            Ok(TasteEvent { track_id: r.get(0)?, at: r.get(1)?, listened_ms: r.get(2)?, flag: r.get(3)?, kind: r.get(4)? })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    };
+    Ok(TasteEvents {
+        signals: signals(conn, now)?,
+        plays: events("SELECT track_id, started_at AS at, duration_played_ms, completed_at IS NOT NULL, NULL FROM play_history")?,
+        skips: events("SELECT track_id, at, listened_ms, 0, NULL FROM skips")?,
+        favorites: events("SELECT track_id, created_at AS at, 0, 0, NULL FROM favorites")?,
+        adds: events(
+            "SELECT pt.track_id, pt.added_at AS at, 0, pt.origin_id IS NOT NULL, NULL FROM playlist_tracks pt
+             JOIN playlists p ON p.id = pt.playlist_id WHERE p.taste_excluded = 0",
+        )?,
+        intents: events("SELECT track_id, at, 0, 0, kind FROM taste_intents")?,
+    })
+}
+
 pub fn record_skip(conn: &Connection, track_id: i64, listened_ms: i64, at: i64) -> db::Result<()> {
     if listened_ms < 0 {
         return Err(DbError::Invalid("negative listening time"));
@@ -157,6 +226,30 @@ mod tests {
         tracks::upsert_track(conn, &NewTrack { source: "youtube".into(), source_id: id.into(), title: id.into(), duration_ms: Some(duration_ms), ..Default::default() })
             .unwrap()
             .id
+    }
+
+    #[test]
+    fn taste_events_list_everything_with_times_oldest_first() {
+        let conn = test_conn();
+        let now = 100 * DAY_MS;
+        let a = song(&conn, "a", 200_000);
+        for (at, heard, done) in [(now - DAY_MS, 200_000, true), (now - 40 * DAY_MS, 100_000, false)] {
+            tracks::record_play(&conn, a, at).unwrap();
+            let h = history::start(&conn, a, at).unwrap();
+            history::finish(&conn, h, done.then_some(at + heard), heard).unwrap();
+        }
+        record_skip(&conn, a, 4_000, now - 2 * DAY_MS).unwrap();
+        favorites::add_at(&conn, a, now - 3 * DAY_MS).unwrap();
+        let track: SourceTrack = serde_json::from_value(serde_json::json!({ "source": "youtube", "sourceId": "a", "title": "a", "artist": null, "album": null, "durationMs": 200000, "artworkUrl": null, "sourceUrl": null })).unwrap();
+        record_intent(&conn, &track, "search_play", now - 5 * DAY_MS).unwrap();
+        assert!(record_intent(&conn, &track, "nonsense", now).is_err());
+
+        let e = taste_events(&conn, now).unwrap();
+        assert_eq!(e.signals.len(), 1);
+        assert_eq!(e.plays.iter().map(|p| (p.at, p.listened_ms, p.flag)).collect::<Vec<_>>(), vec![(now - 40 * DAY_MS, 100_000, false), (now - DAY_MS, 200_000, true)]);
+        assert_eq!((e.skips[0].listened_ms, e.favorites[0].at), (4_000, now - 3 * DAY_MS));
+        assert_eq!(e.intents[0].kind.as_deref(), Some("search_play"));
+        assert_eq!(e.intents[0].track_id, a, "the same song, not a second record");
     }
 
     #[test]

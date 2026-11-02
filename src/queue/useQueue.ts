@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { platform } from "../platform";
 import { player } from "../player/usePlayer";
 import { exclusions } from "../recommendations/exclusions";
+import { recordIntent } from "../recommendations/intents";
 import { recommendationsStore } from "../recommendations/store";
 import type { SourceTrack } from "../sources";
 import { QueueController, type ShuffleEngine } from "./QueueController";
@@ -45,7 +46,13 @@ const engine: ShuffleEngine = {
  * The app's single queue, driving the single player. Android shuffles with the shuffle
  * engine (in the mode chosen in its settings); desktop shuffles as it always has.
  */
-export const queue = new QueueController(player, Math.random, recentPlays.lastHeard, platform.isAndroid ? engine : undefined);
+export const queue = new QueueController(
+  player,
+  Math.random,
+  recentPlays.lastHeard,
+  platform.isAndroid ? engine : undefined,
+  platform.isAndroid ? recordIntent : undefined,
+);
 
 export function useQueueState() {
   return useSyncExternalStore(queue.subscribe, queue.getState);

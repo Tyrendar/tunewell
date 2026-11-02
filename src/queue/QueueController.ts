@@ -58,6 +58,8 @@ export class QueueController {
     private readonly lastHeard?: Q.LastHeard,
     /** Android's shuffle engine; without it (desktop) shuffle works as it always has. */
     private readonly engine?: ShuffleEngine,
+    /** You queued a song yourself (Play next, Add to queue): a sign of liking it (Android's taste profile). */
+    private readonly onIntent?: (track: SourceTrack, kind: "play_next" | "queue_add") => void,
   ) {
     player.onEnded(() => this.step(true));
   }
@@ -124,11 +126,13 @@ export class QueueController {
   };
 
   playNext = (track: SourceTrack) => {
+    this.onIntent?.(track, "play_next");
     const idle = this.state.index < 0;
     this.commit(Q.playNext(this.state, this.item(track)), idle);
   };
 
   addToQueue = (track: SourceTrack) => {
+    this.onIntent?.(track, "queue_add");
     const idle = this.state.index < 0;
     this.commit(Q.addToQueue(this.state, this.item(track)), idle);
   };

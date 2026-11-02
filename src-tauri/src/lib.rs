@@ -180,6 +180,8 @@ pub fn run() {
             commands::cache_remove_collection,
             commands::player_invalidate,
             commands::player_prefetch,
+            commands::taste_events,
+            commands::taste_intent,
             commands::metadata_lookup,
             commands::metadata_save_artist,
             commands::metadata_save_track,

@@ -4,6 +4,7 @@ import { MusicInfoSettings } from "../components/settings/MusicInfoSettings";
 import { PlaybackSettings } from "../components/settings/PlaybackSettings";
 import { ShuffleSettings } from "../components/settings/ShuffleSettings";
 import { StorageSettings } from "../components/settings/StorageSettings";
+import { TasteCheck } from "../components/settings/TasteCheck";
 import { TasteSettings } from "../components/settings/TasteSettings";
 import { TroubleshootingSettings } from "../components/settings/TroubleshootingSettings";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -35,7 +36,10 @@ export function SettingsView() {
           </Section>
         )}
         <Section id="recommendations" title="Recommendations">
-          <TasteSettings />
+          <div className="space-y-4">
+            <TasteSettings />
+            {platform.isAndroid && <TasteCheck />}
+          </div>
         </Section>
         {platform.isAndroid && (
           <Section id="music-info" title="Music info">

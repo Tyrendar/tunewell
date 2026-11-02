@@ -20,6 +20,8 @@ export interface TrackSignals {
   importedAdds: number;
   /** Left out of the taste profile (itself, or a playlist it's in). */
   excluded?: boolean;
+  /** Android: the song's time-aware score (signals.ts), used instead of `trackScore`. */
+  taste?: number;
 }
 
 export const WEIGHTS = {
@@ -112,7 +114,7 @@ export function buildProfile(all: TrackSignals[], options: { followed?: string[]
   // Excluded songs shape nothing: they're left out before anything is counted.
   const signals = all.filter((s) => !s.excluded);
   const excluded = all.filter((s) => s.excluded);
-  const tracks = signals.map((s) => ({ key: trackKey(s.track), signals: s, score: trackScore(s) }));
+  const tracks = signals.map((s) => ({ key: trackKey(s.track), signals: s, score: s.taste ?? trackScore(s) }));
   const artists = new Map<string, ArtistTaste>();
   for (const t of tracks) {
     artistsOf(t.signals.track.artistName).forEach((name, i) => {

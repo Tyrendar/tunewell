@@ -1043,6 +1043,18 @@ pub async fn taste_exclude_playlist(app: AppHandle, playlist_id: i64, excluded: 
     with_db(app, move |conn| crate::recommendations::set_playlist_excluded(conn, playlist_id, excluded)).await
 }
 
+/// Everything the taste profile is made of, with times (Android's profile weighs recent listening more).
+#[tauri::command]
+pub async fn taste_events(app: AppHandle) -> Result<crate::recommendations::TasteEvents, CommandError> {
+    with_db(app, |conn| crate::recommendations::taste_events(conn, db::now_ms())).await
+}
+
+/// You searched for a song and played it, or queued it yourself (a strong sign of liking it).
+#[tauri::command]
+pub async fn taste_intent(app: AppHandle, track: crate::source::SourceTrack, kind: String) -> Result<(), CommandError> {
+    with_db(app, move |conn| crate::recommendations::record_intent(conn, &track, &kind, db::now_ms())).await
+}
+
 #[tauri::command]
 pub async fn recommendation_signals(app: AppHandle) -> Result<Vec<crate::recommendations::TrackSignals>, CommandError> {
     with_db(app, |conn| crate::recommendations::signals(conn, db::now_ms())).await

@@ -1,3 +1,4 @@
+import { recordIntent } from "../recommendations/intents";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Shelf } from "../components/home/Shelves";
 import { AlbumTile, ArtistTile, ChannelTile, PlaylistTile } from "../components/search/ResultTiles";
@@ -111,10 +112,11 @@ export function SearchView() {
                 onSelect={searchStore.select}
                 onActivate={(track) => {
                   searchStore.select(track.sourceId);
+                  recordIntent(track, "search_play"); // you looked for it: a strong sign (Android)
                   queue.playNow(track);
                 }}
                 menuActions={(track) => [
-                  { label: "Play now", onSelect: () => queue.playNow(track) },
+                  { label: "Play now", onSelect: () => (recordIntent(track, "search_play"), queue.playNow(track)) },
                   { label: "Play next", onSelect: () => queue.playNext(track) },
                   { label: "Add to queue", onSelect: () => queue.addToQueue(track) },
                 ]}

@@ -1,7 +1,7 @@
-import { invoke } from "@tauri-apps/api/core";
 import { followStore } from "../../artists/followStore";
 import { toSourceTrack } from "../../library/types";
 import { buildProfile, type TasteProfile, type TrackSignals } from "../../recommendations/profile";
+import { loadTasteEvents, signalsAt } from "../../recommendations/signals";
 import type { SourceTrack } from "../../sources";
 
 /** The taste profile is read again when older than this (when a Smart shuffle starts). */
@@ -55,7 +55,8 @@ export function createShuffleTaste(deps: ShuffleTasteDeps) {
 }
 
 export const shuffleTaste = createShuffleTaste({
-  signals: () => invoke<TrackSignals[]>("recommendation_signals"),
+  // The time-aware taste model (this is Android's shuffle).
+  signals: () => loadTasteEvents().then((events) => signalsAt(events, Date.now())),
   followed: async () => {
     await followStore.load();
     return followStore.getState().artists.map((a) => a.name);

@@ -8,6 +8,7 @@ import { toSourceError } from "../sources/tauriSource";
 import type { DiscoverFeed, SourceTrack } from "../sources/types";
 import { recommend, RECOMMENDATIONS_VERSION, type MusicInfo, type RecSource, type Recommendations } from "./engine";
 import { buildProfile, type TasteProfile, type TrackSignals } from "./profile";
+import { loadTasteEvents, signalsAt } from "./signals";
 
 /** Recommendations are rebuilt in the background when older than this. */
 export const REFRESH_AFTER_MS = 12 * 60 * 60 * 1000;
@@ -140,7 +141,10 @@ export const tauriRecSource: RecSource = {
 export const recommendationsStore = createRecommendationsStore({
   loadSaved: () => invoke("state_get", { key: "recommendations" }),
   save: (recs) => invoke("state_set", { key: "recommendations", value: recs }),
-  signals: () => invoke<TrackSignals[]>("recommendation_signals"),
+  // Android: the time-aware taste model (recent listening, quick skips, searches and queueing).
+  signals: platform.isAndroid
+    ? () => loadTasteEvents().then((events) => signalsAt(events, Date.now()))
+    : () => invoke<TrackSignals[]>("recommendation_signals"),
   followed: async () => {
     await followStore.load();
     return followStore.getState().artists.map((a) => a.name);
