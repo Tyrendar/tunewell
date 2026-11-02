@@ -6,7 +6,7 @@ import { errorMessage } from "../lib/errors";
 import { platform } from "../platform";
 import { toSourceError } from "../sources/tauriSource";
 import type { DiscoverFeed, SourceTrack } from "../sources/types";
-import { recommend, RECOMMENDATIONS_VERSION, type MusicInfo, type RecSource, type Recommendations } from "./engine";
+import { recommend, RECOMMENDATIONS_VERSION, type LearnedRanking, type MusicInfo, type RecSource, type Recommendations } from "./engine";
 import { buildProfile, type TasteProfile, type TrackSignals } from "./profile";
 import { loadTasteEvents, signalsAt } from "./signals";
 
@@ -22,6 +22,8 @@ export interface RecommendationsDeps {
   source: RecSource;
   /** Music info (Android): genres, similar artists and your genre taste, for the profile being used. */
   music?(profile: TasteProfile): Promise<MusicInfo | null>;
+  /** What's been learned from how recommendations went (Android). */
+  learned?(profile: TasteProfile): Promise<LearnedRanking | null>;
   now?: () => number;
 }
 
@@ -64,7 +66,8 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
       const profile = buildProfile(signals, { followed });
       // Without music info (not looked up yet, or unavailable), recommendations are made as before.
       const music = (await deps.music?.(profile).catch(() => null)) ?? undefined;
-      const recs = await recommend(profile, deps.source, state.recs?.shown ?? {}, now(), Math.random, music);
+      const learned = (await deps.learned?.(profile).catch(() => null)) ?? undefined;
+      const recs = await recommend(profile, deps.source, state.recs?.shown ?? {}, now(), Math.random, music, learned);
       set({ recs });
       await deps.save(recs).catch((e) => console.warn("Couldn't save recommendations:", e));
     } catch (e) {
@@ -151,6 +154,7 @@ export const recommendationsStore = createRecommendationsStore({
   },
   source: tauriRecSource,
   music: platform.isAndroid ? (profile) => import("../metadata/musicInfo").then((m) => m.musicInfoFor(profile)) : undefined,
+  learned: platform.isAndroid ? (profile) => import("./connectLearning").then((m) => m.learnedRankingFor(profile)) : undefined,
 });
 
 export function useRecommendations() {

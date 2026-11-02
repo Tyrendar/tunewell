@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryTrack } from "../library/types";
 import type { ArtistPage, DiscoverFeed, Release, SourceTrack } from "../sources/types";
-import { MIX, recommend, type MusicInfo, type RecSource } from "./engine";
+import { MIX, recommend, type LearnedRanking, type MusicInfo, type RecSource } from "./engine";
 import { artistKey, buildProfile, trackKey, type TrackSignals } from "./profile";
 
 const NOW = new Date(2026, 9, 8, 12).getTime();
@@ -333,5 +333,30 @@ describe("with music info (Android)", () => {
     const rank = (r: typeof liked) => r.recommended.findIndex((t) => t.artist === "Thom Yorke");
     const at = (r: typeof liked) => (rank(r) < 0 ? Infinity : rank(r));
     expect(at(liked)).toBeLessThanOrEqual(at(avoided));
+  });
+});
+
+describe("with what's been learned (Android)", () => {
+  it("every song knows where it came from; without learning, nothing changes", async () => {
+    const { source } = world();
+    const plain = await recommend(PROFILE, source, {}, NOW, () => 0.5);
+    expect(plain.origins).toBeUndefined();
+    const learnedNothing: LearnedRanking = { weight: () => 1, mix: MIX };
+    const same = await recommend(PROFILE, source, {}, NOW, () => 0.5, undefined, learnedNothing);
+    expect(same.recommended.map(trackKey)).toEqual(plain.recommended.map(trackKey));
+  });
+
+  it("taking to new artists: more of them; a kind you skip moves down", async () => {
+    const { source } = world();
+    const isNew = (t: SourceTrack) => !["Radiohead", "Portishead"].includes(t.artist ?? "");
+    const keen = await recommend(PROFILE, source, {}, NOW, () => 0.5, undefined, { weight: () => 1, mix: { familiar: 8, adjacent: 8, explore: 4 } });
+    const wary = await recommend(PROFILE, source, {}, NOW, () => 0.5, undefined, { weight: () => 1, mix: { familiar: 18, adjacent: 2, explore: 0 } });
+    expect(keen.recommended.filter(isNew).length).toBeGreaterThan(wary.recommended.filter(isNew).length);
+
+    const noRadios = await recommend(PROFILE, source, {}, NOW, () => 0.5, undefined, { weight: (o) => (o === "radio" ? 0.5 : 1), mix: MIX });
+    const radios = await recommend(PROFILE, source, {}, NOW, () => 0.5, undefined, { weight: (o) => (o === "radio" ? 1.6 : 1), mix: MIX });
+    const firstRadio = (r: typeof radios) => r.recommended.findIndex((t) => r.origins?.[trackKey(t)] === "radio");
+    const at = (n: number) => (n < 0 ? Infinity : n);
+    expect(at(firstRadio(radios))).toBeLessThanOrEqual(at(firstRadio(noRadios)));
   });
 });

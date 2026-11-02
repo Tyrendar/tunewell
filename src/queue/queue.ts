@@ -1,3 +1,4 @@
+import type { RecOrigin } from "../recommendations/engine";
 import type { SourceTrack } from "../sources";
 import type { ShuffleState } from "./shuffle/engine";
 
@@ -27,6 +28,8 @@ export interface QueueItem {
   queued?: boolean;
   /** Mixed in by Discovery shuffle (a song you might like): only while shuffled, marked as such. */
   suggested?: boolean;
+  /** Played from a recommendation (Android): where it came from, to learn which kinds work for you. */
+  origin?: RecOrigin;
 }
 
 export interface QueueState {

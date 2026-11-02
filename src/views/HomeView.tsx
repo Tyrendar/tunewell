@@ -28,6 +28,8 @@ export function HomeView({ onNavigate }: ViewProps) {
   const recs = r.recs;
   // Why each song is recommended (Android, with music info).
   const reasonOf = recs?.reasons ? (t: SourceTrack) => recs.reasons?.[trackKey(t)] : undefined;
+  // Where each came from: kept with it in the queue, to learn which kinds work for you (Android).
+  const originOf = recs?.origins ? (t: SourceTrack) => recs.origins?.[trackKey(t)] : undefined;
   const personal = recs && (recs.recommended.length > 0 || recs.rediscover.length > 0);
   const newReleases = recs ? [...recs.newReleases.fromYourArtists, ...recs.newReleases.singles, ...recs.newReleases.albums].slice(0, SHELF_SIZE) : [];
   const nothingYet = recentTracks.length === 0 && !personal && (recent.status === "ready" || recent.status === "error") && !r.loading && !r.updating;
@@ -96,23 +98,23 @@ export function HomeView({ onNavigate }: ViewProps) {
             subtitle="Mostly artists you love, with a few new ones"
             tracks={recs.recommended}
             action={platform.isTouch ? refreshLink : undefined}
-            reasonOf={reasonOf}
+            reasonOf={reasonOf} originOf={originOf}
           />
           {platform.isAndroid && <ArtistsForYouShelf onNavigate={onNavigate} />}
           {recs.becauseYouListen && (
-            <TrackShelf title={`Because you listen to ${recs.becauseYouListen.artist}`} tracks={recs.becauseYouListen.tracks} />
+            <TrackShelf title={`Because you listen to ${recs.becauseYouListen.artist}`} tracks={recs.becauseYouListen.tracks} reasonOf={reasonOf} originOf={originOf} />
           )}
-          {recs.moreLikeThis && <TrackShelf title={`More like ${recs.moreLikeThis.seed.title}`} tracks={recs.moreLikeThis.tracks} />}
-          <TrackShelf title="Discover" subtitle="Artists new to you" tracks={recs.discover} reasonOf={reasonOf} />
+          {recs.moreLikeThis && <TrackShelf title={`More like ${recs.moreLikeThis.seed.title}`} tracks={recs.moreLikeThis.tracks} reasonOf={reasonOf} originOf={originOf} />}
+          <TrackShelf title="Discover" subtitle="Artists new to you" tracks={recs.discover} reasonOf={reasonOf} originOf={originOf} />
           {recs.genreDeeper && (
-            <TrackShelf title={`More ${recs.genreDeeper.genre}`} subtitle="Artists in a genre you like, new to you" tracks={recs.genreDeeper.tracks} reasonOf={reasonOf} />
+            <TrackShelf title={`More ${recs.genreDeeper.genre}`} subtitle="Artists in a genre you like, new to you" tracks={recs.genreDeeper.tracks} reasonOf={reasonOf} originOf={originOf} />
           )}
           {recs.genreNext && (
             <TrackShelf
               title={`Next to ${recs.genreNext.near}: ${recs.genreNext.genre}`}
               subtitle="A genre that goes with what you play"
               tracks={recs.genreNext.tracks}
-              reasonOf={reasonOf}
+              reasonOf={reasonOf} originOf={originOf}
             />
           )}
           <TrackShelf title="Rediscover" subtitle="Songs you loved but haven't played in a while" tracks={recs.rediscover} />

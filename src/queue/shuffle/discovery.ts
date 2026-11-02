@@ -49,7 +49,7 @@ export function discoveryOrder(
     const near = recentArtists(out);
     const at = pool.findIndex((t) => !near.has(artistKey(artistsOf(t.artist)[0] ?? "")));
     const [track] = pool.splice(at >= 0 ? at : 0, 1);
-    out.push({ uid: `${tag}.${used}`, track, suggested: true });
+    out.push({ uid: `${tag}.${used}`, track, suggested: true, origin: "discovery" });
     used++;
     until = gap();
   }

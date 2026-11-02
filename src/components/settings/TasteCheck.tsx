@@ -2,6 +2,8 @@ import { useState } from "react";
 import { followStore } from "../../artists/followStore";
 import { errorMessage } from "../../lib/errors";
 import { evaluateTaste, type Evaluation } from "../../recommendations/evaluate";
+import { learning, type Learned, type RecOrigin } from "../../recommendations/learning";
+import { tagLabel } from "../../metadata/tags";
 import { loadTasteEvents } from "../../recommendations/signals";
 import { SettingRow } from "./controls";
 
@@ -13,6 +15,7 @@ const percent = (n: number) => `${Math.round(n * 100)}%`;
  */
 export function TasteCheck() {
   const [result, setResult] = useState<Evaluation | null>(null);
+  const [learned, setLearned] = useState<Learned | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -20,7 +23,8 @@ export function TasteCheck() {
     setBusy(true);
     setError(null);
     try {
-      const [events] = await Promise.all([loadTasteEvents(), followStore.load().catch(() => {})]);
+      const [events] = await Promise.all([loadTasteEvents(), followStore.load().catch(() => {}), learning.load()]);
+      setLearned(learning.learned());
       const followed = followStore.getState().artists.map((a) => a.name);
       // Work it out after the button has shown it's busy (it takes a moment on a big history).
       await new Promise((r) => setTimeout(r, 0));
@@ -70,6 +74,52 @@ export function TasteCheck() {
           <p className="mt-1 text-xs text-muted">Higher is better. "All-time only" is the profile without recent listening, skip timing and searches counted.</p>
         </div>
       )}
+      {learned && <LearnedSummary learned={learned} />}
+    </div>
+  );
+}
+
+const ORIGIN_NAMES: Record<RecOrigin, string> = {
+  radio: "Songs like ones you love",
+  familiar: "Your artists",
+  similar: "Similar artists",
+  explore: "Exploring",
+  genre: "Genre sections",
+  discovery: "Discovery shuffle",
+};
+
+/** What's been learned from how recommendations went: per kind, and genres of new music. */
+function LearnedSummary({ learned }: { learned: Learned }) {
+  const sources = (Object.entries(learned.bySource) as [RecOrigin, NonNullable<Learned["bySource"][RecOrigin]>][])
+    .filter(([, s]) => s.seen >= 1)
+    .sort((a, b) => b[1].rate - a[1].rate);
+  const tags = Object.entries(learned.byTag).sort((a, b) => b[1].weight - a[1].weight);
+  const liked = tags.filter(([, t]) => t.weight > 1.1).slice(0, 3);
+  const not = tags.filter(([, t]) => t.weight < 0.9).slice(-3);
+  if (learned.seen < 1) {
+    return <p className="border-t border-line px-4 py-3 text-sm text-muted">Nothing learned from recommendations yet: play a few from Home or Discovery shuffle.</p>;
+  }
+  return (
+    <div className="border-t border-line px-4 py-3 text-sm">
+      <p className="font-medium">Learned from your recommendations</p>
+      <p className="mt-0.5 text-xs text-muted">How often you take to each kind (played or saved, not skipped); kinds you take to come up more.</p>
+      <ul className="mt-2 space-y-1">
+        {sources.map(([origin, s]) => (
+          <li key={origin} className="flex justify-between gap-3">
+            <span>{ORIGIN_NAMES[origin]}</span>
+            <span className="tabular-nums text-muted">{percent(s.rate)}</span>
+          </li>
+        ))}
+      </ul>
+      {(liked.length > 0 || not.length > 0) && (
+        <p className="mt-2 text-xs text-muted">
+          {liked.length > 0 && <>New music you take to: {liked.map(([t]) => tagLabel(t)).join(", ")}. </>}
+          {not.length > 0 && <>Less so: {not.map(([t]) => tagLabel(t)).join(", ")}.</>}
+        </p>
+      )}
+      <p className="mt-2 text-xs text-muted">
+        "Recommended for you" now has {learned.mix.adjacent + learned.mix.explore} of {learned.mix.familiar + learned.mix.adjacent + learned.mix.explore} songs from artists new to you.
+      </p>
     </div>
   );
 }

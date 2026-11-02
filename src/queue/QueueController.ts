@@ -142,7 +142,10 @@ export class QueueController {
    * shuffled, songs not heard recently first. `shuffle` also switches the queue's shuffle mode;
    * `mode` shuffles in that mode instead of the chosen one (Android: "Shuffle library" is Smart).
    */
-  playAll = (tracks: SourceTrack[], options: { shuffle?: boolean; start?: number; mode?: ShuffleMode } = {}) => {
+  playAll = (
+    tracks: SourceTrack[],
+    options: { shuffle?: boolean; start?: number; mode?: ShuffleMode; originOf?: (track: SourceTrack) => Q.QueueItem["origin"] } = {},
+  ) => {
     if (tracks.length === 0) return;
     let state = this.state;
     if (options.shuffle !== undefined && options.shuffle !== state.shuffle) {
@@ -152,7 +155,11 @@ export class QueueController {
     const shuffleState = state.shuffle ? this.freshShuffle(options.mode) : undefined;
     const start = options.start ?? (options.shuffle ? null : 0);
     this.chosenDirectly = false;
-    const next = Q.playList(state, tracks.map((t) => this.item(t)), start, this.random, this.lastHeard, this.shufflerOf(shuffleState));
+    const items = tracks.map((t) => {
+      const origin = options.originOf?.(t);
+      return origin ? { ...this.item(t), origin } : this.item(t);
+    });
+    const next = Q.playList(state, items, start, this.random, this.lastHeard, this.shufflerOf(shuffleState));
     this.commit(this.withShuffleState(next, shuffleState), true);
   };
 

@@ -84,6 +84,20 @@ describe("time-aware taste", () => {
     expect(MODEL.quickSkip).toBeGreaterThan(MODEL.lateSkip);
   });
 
+  it("skipping a song you've had a lot of lately says \"not now\", not \"no\"", () => {
+    const h = history();
+    const favourite = h.song("A");
+    const stranger = h.song("B");
+    for (let i = 0; i < 6; i++) h.play(favourite, NOW - 10 * DAY + i * DAY);
+    h.play(stranger, NOW - 60 * DAY);
+    h.skip(favourite, NOW - DAY, 3_000);
+    h.skip(stranger, NOW - DAY, 3_000);
+    const e = h.done();
+    const withoutSkip = (id: number) => tasteOf({ ...e, skips: e.skips.filter((s) => s.trackId !== id) }, id)!;
+    const cost = (id: number) => withoutSkip(id) - tasteOf(e, id)!;
+    expect(cost(favourite)).toBeLessThan(cost(stranger) / 2);
+  });
+
   it("searching for a song, queueing it, replaying it in a session and playing its album all count", () => {
     const h = history();
     const plain = h.song("A");

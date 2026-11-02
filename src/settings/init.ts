@@ -44,6 +44,13 @@ function startReliability(): () => void {
       .catch((e) => console.warn("Couldn't load the shuffle settings:", e));
     void import("../queue/shuffle/taste").then(({ shuffleTaste }) => shuffleTaste.refresh());
   }
+  // Android: learning from how recommendations go (played, skipped, saved).
+  let stopLearning = () => {};
+  if (platform.isAndroid) {
+    void Promise.all([import("../recommendations/connectLearning"), import("../queue/shuffle/taste")])
+      .then(([{ connectLearning }, { shuffleTaste }]) => (stopLearning = connectLearning(shuffleTaste.profile)))
+      .catch((e) => console.warn("Couldn't start learning from recommendations:", e));
+  }
   // Android: music info (genres, moods, similar artists) looked up in the background.
   let stopMetadata = () => {};
   if (platform.isAndroid) {
@@ -82,6 +89,7 @@ function startReliability(): () => void {
   window.addEventListener("pagehide", persistence.flush);
   return () => {
     stopMetadata();
+    stopLearning();
     stopRecovery();
     stopSponsorBlock();
     stopPrefetch();

@@ -13,6 +13,17 @@ export interface RecSource {
 
 export type Pool = "familiar" | "adjacent" | "explore";
 
+/** Where a recommended song came from (learning.ts learns which work for you). */
+export type RecOrigin = "radio" | "familiar" | "similar" | "explore" | "genre" | "discovery";
+
+/** What's been learned from how recommendations went (Android): optional. */
+export interface LearnedRanking {
+  /** Around 1: above for kinds of recommendation (and genres of new music) that work for you. */
+  weight(origin: RecOrigin, track: SourceTrack): number;
+  /** How many of each pool "Recommended for you" takes. */
+  mix: Record<Pool, number>;
+}
+
 /**
  * Music info (Android): what MusicBrainz and Last.fm say about artists, and your genre taste.
  * Optional: without it, recommendations are made as before.
@@ -79,6 +90,8 @@ export interface Recommendations {
   shown: Record<string, number[]>;
   /** Why each song is recommended ("Similar to Portishead · Trip hop"), by song (source:id). */
   reasons?: Record<string, string>;
+  /** Where each song came from (to learn which kinds work for you), by song. */
+  origins?: Record<string, RecOrigin>;
   /** Music info (Android): more of a genre you like, and a genre next to it. */
   genreDeeper?: { genre: string; tracks: SourceTrack[] } | null;
   genreNext?: { genre: string; near: string; tracks: SourceTrack[] } | null;
@@ -112,6 +125,8 @@ export const RANK = {
   genre: 0.4,
   /** A Last.fm similar artist counts this much against one the source names (which has songs to go by). */
   lastfmSimilar: 1.5,
+  /** What's been learned (a weight around 1) moves a song by this much of its log. */
+  learned: 0.35,
 };
 /** Genre sections: artists asked for, and songs taken from each. */
 const GENRE_ARTISTS_ASKED = 4;
@@ -134,6 +149,7 @@ export async function recommend(
   now: number,
   random: () => number = Math.random,
   music?: MusicInfo,
+  learned?: LearnedRanking,
 ): Promise<Recommendations> {
   const known = new Set(profile.artists.map((a) => artistKey(a.name)));
   const topArtists = profile.artists.slice(0, LIMITS.topArtists);
@@ -209,7 +225,12 @@ export async function recommend(
   // 4. Ranking: taste, novelty, nothing disliked, nothing over-familiar, no endless repeats.
   const shown = pruneShown(previouslyShown, now);
   const usable = [...candidates.values()].filter((c) => allowed(c, profile, shown));
+  const originOf = (c: Candidate): RecOrigin =>
+    c.viaSeeds.size > 0 ? "radio" : c.pool === "familiar" ? "familiar" : c.pool === "adjacent" ? "similar" : "explore";
+  // What's been learned: kinds of recommendation (and genres of new music) you take to move up.
+  const learnedLift = (c: Candidate) => (learned ? RANK.learned * Math.log(learned.weight(originOf(c), c.track)) : 0);
   const scoreOf = (c: Candidate) =>
+    learnedLift(c) +
     c.affinity +
     RANK.support * Math.min(c.support - 1, RANK.maxSupport) +
     RANK.closeness * c.closeness +
@@ -227,7 +248,7 @@ export async function recommend(
     : null;
   const because = becauseYouListen(profile, okPages, ranked, used, now);
   const discover = take(ranked.filter((c) => c.pool === "explore"), SIZES.section, used, new Map(), 1).map((c) => c.track);
-  const recommended = mixPools(ranked, used);
+  const recommended = mixPools(ranked, used, learned?.mix);
   const rediscover = rediscoverTracks(profile, shown, now);
 
   // Genre sections: popular songs of artists in the genre, new to you, at most two each.
@@ -257,6 +278,9 @@ export async function recommend(
     const via = [...c.viaArtists][0] ?? similar.find((a) => artistKey(a.name) === mainArtist(c.track))?.via ?? viaArtistName(mainArtist(c.track), okPages);
     explain(c.track, seed ? `Like “${seed}”` : c.pool === "familiar" ? `You often play ${mainName(c.track)}` : via ? `Similar to ${via}` : "New to you");
   }
+  const origins: Record<string, RecOrigin> = {};
+  for (const c of ranked) origins[c.key] = originOf(c);
+  for (const t of [...deeperTracks, ...nextTracks]) origins[trackKey(t)] = "genre";
   if (exploration.deeper) deeperTracks.forEach((t) => explain(t, `More ${exploration.deeper!.genre}`));
   if (exploration.next) nextTracks.forEach((t) => explain(t, `Next to ${exploration.next!.near}`));
 
@@ -272,6 +296,7 @@ export async function recommend(
     shown,
     ...(music && {
       reasons,
+      origins,
       genreDeeper: exploration.deeper && deeperTracks.length > 0 ? { genre: exploration.deeper.genre, tracks: deeperTracks } : null,
       genreNext:
         exploration.next && nextTracks.length > 0 ? { genre: exploration.next.genre, near: exploration.next.near, tracks: nextTracks } : null,
@@ -459,26 +484,26 @@ function repeatPenalty(key: string, profile: TasteProfile, shown: Record<string,
  * Normally at most 2 songs per artist; someone who listens to few artists gets more of each,
  * just enough to fill the familiar share (otherwise it couldn't be 70% familiar).
  */
-function mixPools(ranked: Candidate[], used: Set<string>): Candidate[] {
+function mixPools(ranked: Candidate[], used: Set<string>, mix: Record<Pool, number> = MIX): Candidate[] {
   const byPool = {} as Record<Pool, Candidate[]>;
   const perArtistCount = new Map<string, number>();
   let shortfall = 0;
   for (const pool of ["familiar", "adjacent", "explore"] as Pool[]) {
     const inPool = ranked.filter((c) => c.pool === pool);
     const artists = new Set(inPool.map((c) => mainArtist(c.track))).size;
-    const cap = Math.max(LIMITS.perArtist, Math.ceil(MIX[pool] / Math.max(1, artists)));
-    byPool[pool] = take(inPool, MIX[pool], used, perArtistCount, cap);
-    shortfall += MIX[pool] - byPool[pool].length;
+    const cap = Math.max(LIMITS.perArtist, Math.ceil(mix[pool] / Math.max(1, artists)));
+    byPool[pool] = take(inPool, mix[pool], used, perArtistCount, cap);
+    shortfall += mix[pool] - byPool[pool].length;
   }
   // A short pool is filled from the others, keeping the same per-artist counts.
   const extra = shortfall > 0 ? take(ranked, shortfall, used, perArtistCount, LIMITS.perArtist) : [];
-  const total = MIX.familiar + MIX.adjacent + MIX.explore;
+  const total = mix.familiar + mix.adjacent + mix.explore;
   const out: Candidate[] = [];
   const taken: Record<Pool, number> = { familiar: 0, adjacent: 0, explore: 0 };
   while (out.length < total) {
     const next = (["familiar", "adjacent", "explore"] as Pool[])
       .filter((p) => taken[p] < byPool[p].length)
-      .sort((a, b) => taken[a] / MIX[a] - taken[b] / MIX[b])[0];
+      .sort((a, b) => taken[a] / mix[a] - taken[b] / mix[b])[0];
     if (!next) break;
     out.push(byPool[next][taken[next]++]);
   }

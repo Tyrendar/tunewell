@@ -4,7 +4,7 @@ import { errorMessage } from "../../lib/errors";
 import { toast } from "../../lib/toasts";
 import { playerActions, usePlayerState } from "../../player/usePlayer";
 import { queue } from "../../queue/useQueue";
-import type { ReleaseItem } from "../../recommendations/engine";
+import type { RecOrigin, ReleaseItem } from "../../recommendations/engine";
 import type { SourceTrack } from "../../sources/types";
 import { ArtistLinks } from "../artists/ArtistLinks";
 import { TrackArtwork } from "../ui/Artwork";
@@ -47,6 +47,7 @@ export function TrackShelf({
   action,
   isNew,
   reasonOf,
+  originOf,
 }: {
   title: string;
   subtitle?: string;
@@ -56,6 +57,8 @@ export function TrackShelf({
   isNew?: (t: SourceTrack) => boolean;
   /** Why each song is here ("Similar to Portishead · Trip hop"), shown under it. */
   reasonOf?: (t: SourceTrack) => string | undefined;
+  /** Where each song came from (recommendations), kept with it in the queue to learn from. */
+  originOf?: (t: SourceTrack) => RecOrigin | undefined;
 }) {
   const p = usePlayerState();
   if (tracks.length === 0) return null;
@@ -68,7 +71,7 @@ export function TrackShelf({
           <li key={`${t.sourceId}-${i}`} className="w-40 shrink-0 rounded-xl p-2 transition-colors hover:bg-raised">
             <button
               type="button"
-              onClick={() => (isCurrent ? void playerActions.togglePlay() : queue.playAll(tracks, { start: i }))}
+              onClick={() => (isCurrent ? void playerActions.togglePlay() : queue.playAll(tracks, { start: i, originOf }))}
               aria-label={`${showPause ? "Pause" : "Play"} ${t.title}`}
               className="group block w-full text-left"
             >

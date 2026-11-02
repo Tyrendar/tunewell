@@ -56,6 +56,9 @@ export const MODEL = {
   lateSkip: 0.4,
   skipHalfLife: 60 * DAY,
   maxSkipWeight: 6,
+  /** "Not now", not "no": a skip counts 1/(1 + plays/NOT_NOW_PLAYS) of itself, by the song's plays in the two weeks before. */
+  notNowWindow: 14 * DAY,
+  notNowPlays: 2,
   intents: { search_play: 1.0, play_next: 0.8, queue_add: 0.6 } as Record<string, number>,
   intentHalfLife: 90 * DAY,
   /** Played again within this long: a repeat (each one beyond the first adds this). */
@@ -147,7 +150,9 @@ export function signalsAt(events: TasteEvents, at: number): TimedSignals[] {
       MODEL.maxSkipWeight,
       skips.reduce((sum, s) => {
         const w = s.listenedMs < MODEL.quickSkipMs ? MODEL.quickSkip : s.listenedMs >= MODEL.lateSkipMs ? MODEL.lateSkip : MODEL.skip;
-        return sum + w * fade(at - s.at, MODEL.skipHalfLife);
+        // Skipping a song you've had a lot of lately says "not now" more than "no".
+        const lately = mine.filter((p) => p.at < s.at && s.at - p.at <= MODEL.notNowWindow).length;
+        return sum + (w * fade(at - s.at, MODEL.skipHalfLife)) / (1 + lately / MODEL.notNowPlays);
       }, 0),
     );
     const intent = intents.reduce((sum, e) => sum + (MODEL.intents[e.kind ?? ""] ?? 0) * fade(at - e.at, MODEL.intentHalfLife), 0);
