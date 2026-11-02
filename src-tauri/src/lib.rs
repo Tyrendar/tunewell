@@ -25,6 +25,10 @@ const DB_FILE: &str = "tunewell.db";
 struct PythonPlugin(Arc<tauri::plugin::PluginHandle<tauri::Wry>>);
 
 /// The music source: the Python service as child processes (desktop), or embedded in the app (Android).
+/// Android: requests the search service runs at once.
+#[cfg(target_os = "android")]
+const SOURCE_REQUESTS_AT_ONCE: usize = 4;
+
 fn music_source(app: &tauri::App) -> Arc<dyn MusicSource> {
     #[cfg(target_os = "android")]
     {
@@ -32,7 +36,9 @@ fn music_source(app: &tauri::App) -> Arc<dyn MusicSource> {
         let plugin = app.state::<PythonPlugin>().0.clone();
         Arc::new(
             source::youtube::YouTubeSource::with_services(
-                PythonService::new("source", plugin.clone()),
+                // Search, artist pages, recommendations: a few at once, so searching never waits
+                // behind the artist pages recommendations ask for.
+                PythonService::with_slots("source", plugin.clone(), SOURCE_REQUESTS_AT_ONCE),
                 PythonService::new("audio", plugin.clone()),
             )
             // Music info lookups wait on rate limits: their own lane, so searching never waits.
