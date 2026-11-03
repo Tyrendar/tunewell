@@ -81,6 +81,7 @@ export function TasteCheck() {
 
 const ORIGIN_NAMES: Record<RecOrigin, string> = {
   radio: "Songs like ones you love",
+  crowd: "What listeners of your songs play",
   familiar: "Your artists",
   similar: "Similar artists",
   explore: "Exploring",

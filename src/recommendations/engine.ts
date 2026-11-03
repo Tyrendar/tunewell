@@ -14,7 +14,7 @@ export interface RecSource {
 export type Pool = "familiar" | "adjacent" | "explore";
 
 /** Where a recommended song came from (learning.ts learns which work for you). */
-export type RecOrigin = "radio" | "familiar" | "similar" | "explore" | "genre" | "discovery";
+export type RecOrigin = "radio" | "crowd" | "familiar" | "similar" | "explore" | "genre" | "discovery";
 
 /** What's been learned from how recommendations went (Android): optional. */
 export interface LearnedRanking {
@@ -35,6 +35,8 @@ export interface MusicInfo {
   preference(name: string): number | null;
   /** The artist's tag you like most, as it reads ("Trip hop"), for reasons. */
   likedTag(name: string): string | null;
+  /** Songs listeners of each of these songs also play (Last.fm, found on the source); optional. */
+  crowd?(seeds: SourceTrack[]): Promise<{ seed: SourceTrack; tracks: SourceTrack[] }[]>;
   /** Genre exploration: more of a genre you like, and the genre next to it (artists new to you). */
   explore(day: number): {
     deeper: { genre: string; artists: string[] } | null;
@@ -110,6 +112,8 @@ interface Candidate {
   support: number;
   /** 0..1: how near the top of a "songs like this" radio it came (the radio's closest matches first). */
   closeness: number;
+  /** Found (only) through what listeners of your songs also play (music info). */
+  crowd?: boolean;
 }
 
 /** What makes a pick good, on top of the artist's affinity. */
@@ -128,6 +132,8 @@ export const RANK = {
   /** What's been learned (a weight around 1) moves a song by this much of its log. */
   learned: 0.35,
 };
+/** Songs whose listeners' other songs are asked for (the first seeds). */
+const CROWD_SEEDS = 3;
 /** Genre sections: artists asked for, and songs taken from each. */
 const GENRE_ARTISTS_ASKED = 4;
 const GENRE_SONGS_EACH = 3;
@@ -158,10 +164,11 @@ export async function recommend(
   // 1. The person's artists, songs like their favourites, and what's new.
   const recent = mostRecent(profile);
   const seeds = pickSeeds(profile, recent, random);
-  const [pages, radios, feed] = await Promise.all([
+  const [pages, radios, feed, crowd] = await Promise.all([
     Promise.all(topArtists.map((a) => settled(source.artist({ name: a.name, id: null })))),
     Promise.all(seeds.map((s) => settled(source.similar(s)))),
     settled(source.discover()),
+    music?.crowd ? settled(music.crowd(seeds.slice(0, CROWD_SEEDS))) : Promise.resolve(null),
   ]);
   const okPages = pages.filter((p): p is ArtistPage => p !== null);
   if (topArtists.length > 0 && okPages.length === 0 && radios.every((r) => r === null) && feed === null) {
@@ -204,11 +211,13 @@ export async function recommend(
   // Only songs with a reason to be here: your artists, their similar artists, and songs like
   // yours. (Charts and trending songs have their own section; mixed in, they felt random.)
   const candidates = new Map<string, Candidate>();
-  const add = (track: SourceTrack, via: { viaArtist?: string; viaSeed?: string; closeness?: number } = {}) => {
+  const add = (track: SourceTrack, via: { viaArtist?: string; viaSeed?: string; closeness?: number; crowd?: boolean } = {}) => {
     const key = trackKey(track);
     const c = candidates.get(key) ?? {
       track, key, pool: poolOf(track), affinity: affinityOf(track), viaArtists: new Set(), viaSeeds: new Set(), support: 0, closeness: 0,
+      crowd: via.crowd,
     };
+    if (!via.crowd) c.crowd = false; // found some other way too
     if (via.viaArtist) c.viaArtists.add(via.viaArtist);
     if (via.viaSeed) c.viaSeeds.add(via.viaSeed);
     c.support++;
@@ -219,6 +228,10 @@ export async function recommend(
   radios.forEach((tracks, i) =>
     (tracks ?? []).forEach((t, at, all) => add(t, { viaSeed: trackKey(seeds[i]), closeness: 1 - at / Math.max(1, all.length) })),
   );
+  // What listeners of your songs also play: like a radio, from the crowd rather than the source.
+  (crowd ?? []).forEach(({ seed, tracks }) =>
+    tracks.forEach((t, at, all) => add(t, { viaSeed: trackKey(seed), closeness: 1 - at / Math.max(1, all.length), crowd: true })),
+  );
   adjacentPages.forEach((p) => p.popular.slice(0, 5).forEach((t) => add(t, { viaArtist: viaArtistOf(p, okPages) })));
   explorePages.forEach((p) => p.popular.slice(0, 3).forEach((t) => add(t)));
 
@@ -226,7 +239,7 @@ export async function recommend(
   const shown = pruneShown(previouslyShown, now);
   const usable = [...candidates.values()].filter((c) => allowed(c, profile, shown));
   const originOf = (c: Candidate): RecOrigin =>
-    c.viaSeeds.size > 0 ? "radio" : c.pool === "familiar" ? "familiar" : c.pool === "adjacent" ? "similar" : "explore";
+    c.crowd ? "crowd" : c.viaSeeds.size > 0 ? "radio" : c.pool === "familiar" ? "familiar" : c.pool === "adjacent" ? "similar" : "explore";
   // What's been learned: kinds of recommendation (and genres of new music) you take to move up.
   const learnedLift = (c: Candidate) => (learned ? RANK.learned * Math.log(learned.weight(originOf(c), c.track)) : 0);
   const scoreOf = (c: Candidate) =>
@@ -276,7 +289,7 @@ export async function recommend(
   for (const c of ranked) {
     const seed = [...c.viaSeeds].map((k) => seedTitles.get(k)).find(Boolean);
     const via = [...c.viaArtists][0] ?? similar.find((a) => artistKey(a.name) === mainArtist(c.track))?.via ?? viaArtistName(mainArtist(c.track), okPages);
-    explain(c.track, seed ? `Like “${seed}”` : c.pool === "familiar" ? `You often play ${mainName(c.track)}` : via ? `Similar to ${via}` : "New to you");
+    explain(c.track, seed && c.crowd ? `Listeners of “${seed}” play it` : seed ? `Like “${seed}”` : c.pool === "familiar" ? `You often play ${mainName(c.track)}` : via ? `Similar to ${via}` : "New to you");
   }
   const origins: Record<string, RecOrigin> = {};
   for (const c of ranked) origins[c.key] = originOf(c);

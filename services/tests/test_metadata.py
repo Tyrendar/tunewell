@@ -63,6 +63,17 @@ LASTFM_TAGS = Response({"toptags": {"tag": [{"name": "Trip-Hop", "count": 100}, 
 LASTFM_SIMILAR = Response({"similarartists": {"artist": [{"name": "Massive Attack", "match": "1"}, {"name": "Tricky", "match": "0.62"}]}})
 
 
+LB_SIMILAR = Response([
+    {"artist_mbid": "ma", "name": "Massive Attack", "score": 1000},
+    {"artist_mbid": "tr", "name": "Tricky", "score": 800},
+    {"artist_mbid": "rh", "name": "Radiohead", "score": 500},
+])
+
+
+def is_lb(url, params):
+    return "listenbrainz" in url
+
+
 def is_mb(path):
     return lambda url, params: url.endswith("/ws/2/" + path)
 
@@ -83,6 +94,7 @@ class ArtistTests(unittest.TestCase):
             (is_mb("artist/mb-1"), PORTISHEAD_DETAIL),
             (is_lastfm("artist.gettoptags"), LASTFM_TAGS),
             (is_lastfm("artist.getsimilar"), LASTFM_SIMILAR),
+            (is_lb, LB_SIMILAR),
         ])
         a = meta.artist("Portishead", KEY)
         self.assertEqual((a["mbid"], a["country"]), ("mb-1", "GB"))
@@ -90,8 +102,9 @@ class ArtistTests(unittest.TestCase):
         self.assertIn({"name": "bristol", "count": 4, "source": "musicbrainz", "genre": False}, a["tags"])
         self.assertEqual(sum(t["name"] == "trip hop" and t["source"] == "musicbrainz" for t in a["tags"]), 1, "a genre isn't repeated as a tag")
         self.assertIn({"name": "Dark", "count": 40, "source": "lastfm", "genre": False}, a["tags"])
-        self.assertEqual(a["similar"], [{"name": "Massive Attack", "match": 1.0}, {"name": "Tricky", "match": 0.62}])
-        self.assertEqual(a["sources"], {"musicbrainz": "ok", "lastfm": "ok"})
+        # Last.fm's and ListenBrainz's similar artists, each once, as alike as either says.
+        self.assertEqual(a["similar"], [{"name": "Massive Attack", "match": 1.0}, {"name": "Tricky", "match": 0.8}, {"name": "Radiohead", "match": 0.5}])
+        self.assertEqual(a["sources"], {"musicbrainz": "ok", "listenbrainz": "ok", "lastfm": "ok"})
         lastfm = [c for c in web.calls if "audioscrobbler" in c[0]]
         self.assertEqual(lastfm[0][1].get("mbid"), "mb-1", "Last.fm is asked by MusicBrainz id when known")
 
@@ -134,6 +147,15 @@ class ArtistTests(unittest.TestCase):
         meta, _ = service([songs(), (is_mb("artist"), mb_search(french))])
         self.assertEqual(meta.artist("Yas", titles=["Az Ma Behtar"])["sources"]["musicbrainz"], "not_found", "rather nothing than someone else")
 
+    def test_listenbrainz_needs_no_key_and_its_failure_costs_nothing_else(self):
+        meta, _ = service([(is_mb("artist"), mb_search(PORTISHEAD)), (is_mb("artist/mb-1"), PORTISHEAD_DETAIL), (is_lb, LB_SIMILAR)])
+        a = meta.artist("Portishead")
+        self.assertEqual([s["name"] for s in a["similar"]], ["Massive Attack", "Tricky", "Radiohead"])
+        meta, _ = service([(is_mb("artist"), mb_search(PORTISHEAD)), (is_mb("artist/mb-1"), PORTISHEAD_DETAIL), (is_lb, Response({}, 500))])
+        a = meta.artist("Portishead")
+        self.assertEqual((a["sources"]["listenbrainz"], a["mbid"], a["similar"]), ("error", "mb-1", []))
+        self.assertTrue(a["tags"], "MusicBrainz's answer is kept")
+
     def test_without_a_key_last_fm_is_skipped(self):
         meta, web = service([(is_mb("artist"), mb_search(PORTISHEAD)), (is_mb("artist/mb-1"), PORTISHEAD_DETAIL)])
         a = meta.artist("Portishead")
@@ -170,6 +192,23 @@ class ArtistTests(unittest.TestCase):
         for args in (("",), ("x", "not-a-key"), (None,)):
             with self.subTest(args=args), self.assertRaises(InvalidRequest):
                 meta.artist(*args)
+
+
+class SimilarTracksTests(unittest.TestCase):
+    def test_songs_listeners_also_play(self):
+        meta, web = service([(is_lastfm("track.getsimilar"), Response({"similartracks": {"track": [
+            {"name": "Teardrop", "artist": {"name": "Massive Attack"}, "match": "0.9"},
+            {"name": "", "artist": {"name": "X"}},
+            {"name": "Overcome", "artist": {"name": "Tricky"}, "match": 0.4},
+        ]}}))])
+        found = meta.similar_tracks("Portishead", "Roads (Official Video)", KEY)
+        self.assertEqual(found["tracks"], [{"artist": "Massive Attack", "title": "Teardrop", "match": 0.9}, {"artist": "Tricky", "title": "Overcome", "match": 0.4}])
+        self.assertEqual(web.calls[0][1]["track"], "Roads")
+
+    def test_without_a_key_nothing_is_asked(self):
+        meta, web = service([])
+        self.assertEqual(meta.similar_tracks("Portishead", "Roads"), {"tracks": [], "sources": {"lastfm": "skipped"}})
+        self.assertEqual(web.calls, [])
 
 
 class TrackTests(unittest.TestCase):

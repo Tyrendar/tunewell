@@ -1,5 +1,6 @@
 import type { MusicInfo } from "../recommendations/engine";
 import { artistKey, type TasteProfile } from "../recommendations/profile";
+import { crowd } from "./crowd";
 import { genreExploration, genreTaste, tastePreference } from "./discovery";
 import { metadataStore } from "./store";
 import { tagLabel } from "./tags";
@@ -23,6 +24,7 @@ export async function musicInfoFor(profile: TasteProfile): Promise<MusicInfo | n
   const isNew = (key: string) => !known.has(key) && !profile.dislikedArtists.has(key) && !profile.excludedArtists.has(key);
   return {
     similar: (name) => all.get(artistKey(name))?.similar ?? [],
+    crowd: (seeds) => crowd.songsLike(seeds),
     preference: (name) => tastePreference(tagsOf(name), taste),
     likedTag(name) {
       const best = tagsOf(name)

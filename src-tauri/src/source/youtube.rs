@@ -243,6 +243,7 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
         let method = match kind {
             "artist" => "metadata_artist",
             "track" => "metadata_track",
+            "similar_tracks" => "metadata_similar_tracks",
             _ => return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown metadata kind: {kind}"))),
         };
         // A few MusicBrainz requests, a second apart, and Last.fm's: the longer timeout.

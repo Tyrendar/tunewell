@@ -43,6 +43,7 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "discover": source.discover,
         "metadata_artist": metadata.artist,
         "metadata_track": metadata.track,
+        "metadata_similar_tracks": metadata.similar_tracks,
         "playlist_start": lambda link: playlists.start(link),
         "playlist_status": lambda job_id: playlists.status(job_id),
         "playlist_cancel": lambda job_id: playlists.cancel(job_id),

@@ -7,7 +7,7 @@ const answer = (over: Partial<ArtistAnswer> = {}): ArtistAnswer => ({
 });
 
 function setup(opts: { artists?: string[]; statuses?: Status[]; answers?: Record<string, ArtistAnswer | Error>; settings?: Partial<ReturnType<EnricherDeps["settings"]>> } = {}) {
-  let clock = 1_000_000_000;
+  let clock = 1_800_000_000_000;
   const calls = { lookups: [] as [string, string | null][], saved: [] as unknown[], failed: [] as [string, number][], rejected: 0 };
   const statuses = new Map((opts.statuses ?? []).map((s) => [s.key, s]));
   const timers: (() => void)[] = [];
@@ -55,9 +55,9 @@ describe("music info lookups", () => {
     const { e, calls, now } = setup({
       artists: ["fresh", "stale", "waiting", "new"],
       statuses: [
-        { key: "fresh", fetchedAt: 1_000_000_000 - day, retryAt: null, failures: 0 },
-        { key: "stale", fetchedAt: 1_000_000_000 - STALE_MS - day, retryAt: null, failures: 0 },
-        { key: "waiting", fetchedAt: null, retryAt: 1_000_000_000 + day, failures: 2 },
+        { key: "fresh", fetchedAt: 1_800_000_000_000 - day, retryAt: null, failures: 0 },
+        { key: "stale", fetchedAt: 1_800_000_000_000 - STALE_MS - day, retryAt: null, failures: 0 },
+        { key: "waiting", fetchedAt: null, retryAt: 1_800_000_000_000 + day, failures: 2 },
       ],
     });
     void now;
@@ -111,5 +111,14 @@ describe("music info lookups", () => {
     const { e, calls } = setup({ settings: { enabled: false } });
     await e.run();
     expect(calls.lookups).toEqual([]);
+  });
+});
+
+describe("looked up before crowd data", () => {
+  it("is looked up again once, for ListenBrainz's similar artists", async () => {
+    const before = Date.UTC(2026, 9, 30);
+    const deps = setup({ artists: ["old"], statuses: [{ key: "old", fetchedAt: before, retryAt: null, failures: 0 }] });
+    await deps.e.run();
+    expect(deps.calls.lookups.map(([n]) => n)).toEqual(["old"]);
   });
 });

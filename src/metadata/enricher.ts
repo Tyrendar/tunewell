@@ -13,6 +13,8 @@ import { interpret, type RawTag, type Tag } from "./tags";
  */
 
 export const STALE_MS = 30 * 24 * 60 * 60 * 1000;
+/** Looked up before ListenBrainz's similar artists were asked for too: looked up again, once. */
+export const LOOKED_UP_WITHOUT_CROWD_BEFORE = Date.UTC(2026, 10, 3);
 /** Looked up per run; the next run follows soon while more is waiting. */
 export const BATCH = 20;
 const RETRY_BASE_MS = 60 * 1000;
@@ -79,8 +81,14 @@ export interface EnricherDeps {
   clearTimer?: (handle: unknown) => void;
 }
 
-/** Some provider was rate limited or failed: try again later rather than save half an answer. */
-const incomplete = (sources: Record<string, Outcome>) => Object.values(sources).some((o) => o === "rate_limited" || o === "error");
+/**
+ * The main providers (MusicBrainz, Last.fm) decide whether an answer is complete; ListenBrainz's
+ * similar artists are a bonus, never a reason to wait.
+ */
+const MAIN = ["musicbrainz", "lastfm"];
+const main = (sources: Record<string, Outcome>) => MAIN.map((p) => sources[p]).filter((o): o is Outcome => o !== undefined);
+/** A main provider was rate limited or failed: try again later rather than save half an answer. */
+const incomplete = (sources: Record<string, Outcome>) => main(sources).some((o) => o === "rate_limited" || o === "error");
 
 export function createEnricher(deps: EnricherDeps) {
   const now = deps.now ?? Date.now;
@@ -97,7 +105,7 @@ export function createEnricher(deps: EnricherDeps) {
       const s = byKey.get(k);
       if (!s) return true;
       if (s.retryAt !== null && s.retryAt > at) return false;
-      return s.fetchedAt === null || at - s.fetchedAt > STALE_MS;
+      return s.fetchedAt === null || at - s.fetchedAt > STALE_MS || s.fetchedAt < LOOKED_UP_WITHOUT_CROWD_BEFORE;
     });
   };
   const retryAt = (failures: number) => now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.max(0, failures));
@@ -114,7 +122,7 @@ export function createEnricher(deps: EnricherDeps) {
       const answer =
         item.kind === "artist" ? await deps.lookupArtist(item.a.name, lastfmKey, item.a.titles ?? []) : await deps.lookupTrack(item.t.artist, item.t.title, lastfmKey);
       if (Object.values(answer.sources).includes("bad_key")) deps.keyRejected();
-      if (Object.values(answer.sources).includes("rate_limited")) {
+      if (main(answer.sources).includes("rate_limited")) {
         pausedUntil = now() + RATE_LIMIT_PAUSE_MS;
         await deps.failed(item.kind, itemKey, itemName, pausedUntil);
         return "paused";

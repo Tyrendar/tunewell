@@ -1,5 +1,6 @@
-"""Music metadata from MusicBrainz and Last.fm: an artist's genres and tags, similar artists,
-and a song's release year and tags. Lookup only: what the tags mean (genre, scene, mood),
+"""Music metadata from MusicBrainz, Last.fm and ListenBrainz: an artist's genres and tags,
+similar artists (Last.fm's, and ListenBrainz's from what people play in the same sessions),
+a song's release year and tags, and songs similar to a song (Last.fm). Lookup only: what the tags mean (genre, scene, mood),
 how they're normalized and how they shape recommendations is decided in the app.
 
 Polite by design: MusicBrainz asks for at most one request a second and a User-Agent that
@@ -20,6 +21,10 @@ from .errors import InvalidRequest, NetworkError
 
 MUSICBRAINZ = "https://musicbrainz.org/ws/2"
 LASTFM = "https://ws.audioscrobbler.com/2.0/"
+LISTENBRAINZ_SIMILAR = "https://labs.api.listenbrainz.org/similar-artists/json"
+# ListenBrainz's similar artists: from listening sessions over ~20 years, at least 10 sessions in common.
+LISTENBRAINZ_ALGORITHM = "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30"
+LISTENBRAINZ_LIMIT = 30
 USER_AGENT = "Tunewell/1.0 ( https://github.com/Tyrendar/tunewell )"
 TIMEOUT_SECONDS = 10
 MB_INTERVAL_SECONDS = 1.1  # MusicBrainz: at most one request a second
@@ -174,17 +179,77 @@ class Metadata:
         if found:
             result.update(mbid=found["mbid"], country=found["country"])
             result["tags"] += found["tags"]
+        if result["mbid"]:
+            mbid = result["mbid"]
+            found_lb = self._attempt(outcome, "listenbrainz", lambda: self._lb_similar(mbid))
+            result["similar"] = _merge_similar(result["similar"], found_lb or [])
         if key:
             def lastfm() -> None:
                 query = {"mbid": result["mbid"]} if result["mbid"] else {"artist": name}
                 tags = self._lastfm("artist.gettoptags", key, query)
                 result["tags"] += _lastfm_tags(tags.get("toptags"))
                 similar = self._lastfm("artist.getsimilar", key, {**query, "limit": SIMILAR_LIMIT})
-                result["similar"] = _lastfm_similar(similar.get("similarartists"))
+                result["similar"] = _merge_similar(_lastfm_similar(similar.get("similarartists")), result["similar"])
 
             self._attempt(outcome, "lastfm", lastfm)
         else:
             outcome["lastfm"] = "skipped"
+        self._check(outcome)
+        return result
+
+    def _lb_similar(self, mbid: str) -> list[dict[str, Any]]:
+        """ListenBrainz: artists people play in the same listening sessions, most first (0..1)."""
+        try:
+            response = self._get(
+                LISTENBRAINZ_SIMILAR,
+                params={"artist_mbids": mbid, "algorithm": LISTENBRAINZ_ALGORITHM},
+                headers={"User-Agent": USER_AGENT},
+            )
+        except Exception as e:
+            raise NetworkError("couldn't reach ListenBrainz") from e
+        if response.status_code == 429:
+            raise _RateLimited()
+        if response.status_code != 200:
+            raise NetworkError(f"ListenBrainz answered {response.status_code}")
+        try:
+            rows = response.json()
+        except ValueError as e:
+            raise NetworkError("ListenBrainz sent something unreadable") from e
+        rows = [r for r in rows if isinstance(r, dict) and r.get("name") and r.get("artist_mbid") != mbid][:LISTENBRAINZ_LIMIT]
+        top = max([float(r.get("score") or 0) for r in rows] + [1.0])
+        return [{"name": r["name"], "match": round(float(r.get("score") or 0) / top, 3)} for r in rows]
+
+    # ---- similar songs ---------------------------------------------------
+
+    def similar_tracks(self, artist: str, title: str, lastfm_key: str | None = None) -> dict[str, Any]:
+        """Songs listeners of this one also play (Last.fm; needs the key): {tracks: [{artist, title, match}], sources}."""
+        artist = _require_text(artist, "artist")
+        title = clean_title(_require_text(title, "title"))
+        key = _optional_key(lastfm_key)
+        outcome: dict[str, str] = {}
+        result: dict[str, Any] = {"tracks": [], "sources": outcome}
+        if not key:
+            outcome["lastfm"] = "skipped"
+            return result
+
+        def lastfm() -> None:
+            data = self._lastfm("track.getsimilar", key, {"artist": artist, "track": title, "limit": SIMILAR_LIMIT})
+            block = (data.get("similartracks") or {}).get("track") if isinstance(data, dict) else None
+            if isinstance(block, dict):
+                block = [block]
+            for t in block or []:
+                if not isinstance(t, dict) or not t.get("name"):
+                    continue
+                who = t.get("artist") if isinstance(t.get("artist"), dict) else {}
+                if not who.get("name"):
+                    continue
+                try:
+                    match = max(0.0, min(1.0, float(t.get("match") or 0)))
+                except (TypeError, ValueError):
+                    match = 0.0
+                result["tracks"].append({"artist": who["name"], "title": t["name"], "match": match})
+
+        self._attempt(outcome, "lastfm", lastfm)
         self._check(outcome)
         return result
 
@@ -315,6 +380,16 @@ def _lastfm_similar(block: Any) -> list[dict[str, Any]]:
                 match = 0.0
             out.append({"name": a["name"], "match": max(0.0, min(1.0, match))})
     return out
+
+
+def _merge_similar(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Two lists of similar artists as one: each artist once, as alike as either says."""
+    merged: dict[str, dict[str, Any]] = {}
+    for a in first + second:
+        k = name_key(a["name"])
+        if k and (k not in merged or a["match"] > merged[k]["match"]):
+            merged[k] = {"name": merged[k]["name"] if k in merged else a["name"], "match": a["match"]}
+    return sorted(merged.values(), key=lambda a: -a["match"])
 
 
 def _require_text(value: Any, field: str) -> str:

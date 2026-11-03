@@ -997,7 +997,7 @@ const STATE_KEYS: &[&str] = &["playback", "recommendations", "following"];
 /// Android also keeps its equalizer, sound effects, shuffle and music-info (Last.fm key) settings,
 /// and what it learned from how recommendations went.
 #[cfg(target_os = "android")]
-const STATE_KEYS: &[&str] = &["playback", "recommendations", "following", "eq", "sound", "shuffle", "metadata", "learning"];
+const STATE_KEYS: &[&str] = &["playback", "recommendations", "following", "eq", "sound", "shuffle", "metadata", "learning", "crowd"];
 
 #[tauri::command]
 pub async fn state_get(app: AppHandle, key: String) -> Result<Option<serde_json::Value>, CommandError> {

@@ -360,3 +360,21 @@ describe("with what's been learned (Android)", () => {
     expect(at(firstRadio(radios))).toBeLessThanOrEqual(at(firstRadio(noRadios)));
   });
 });
+
+describe("what listeners of your songs also play (music info)", () => {
+  it("joins the candidates, says so, and is its own kind to learn from", async () => {
+    const { source } = world();
+    const crowdSong = song("cr1", "Crowd Favourite");
+    const recs = await recommend(PROFILE, source, {}, NOW, () => 0.5, {
+      similar: () => [],
+      preference: () => null,
+      likedTag: () => null,
+      explore: () => ({ deeper: null, next: null }),
+      crowd: async (seeds) => [{ seed: seeds[0], tracks: [crowdSong] }],
+    });
+    const all = [...recs.recommended, ...recs.discover, ...(recs.moreLikeThis?.tracks ?? []), ...(recs.becauseYouListen?.tracks ?? [])];
+    expect(all.map(trackKey)).toContain(trackKey(crowdSong));
+    expect(recs.origins?.[trackKey(crowdSong)]).toBe("crowd");
+    expect(recs.reasons?.[trackKey(crowdSong)]).toMatch(/^Listeners of “.+” play it$/);
+  });
+});
