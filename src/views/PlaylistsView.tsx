@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PlaylistCover } from "../components/playlists/PlaylistCover";
 import { PromptDialog } from "../components/ui/Dialog";
 import { EmptyState } from "../components/ui/EmptyState";
-import { AlertIcon, DownloadIcon, HeartIcon, PlusIcon, SearchIcon } from "../components/ui/icons";
+import { AlertIcon, DownloadIcon, HeartIcon, PlusIcon, SearchIcon, SparkleIcon } from "../components/ui/icons";
 import { noteTone } from "../components/ui/noteTone";
 import { PageHeader } from "../components/ui/PageHeader";
 import type { ViewProps } from "../navigation";
@@ -22,6 +22,7 @@ export function PlaylistsView({ playlistId, onNavigate }: ViewProps) {
       onOpenFavorites={() => onNavigate("favorites")}
       onImport={() => onNavigate("import")}
       onImportYouTube={() => onNavigate("import-youtube")}
+      onMake={platform.isAndroid ? () => onNavigate("maker") : undefined}
     />
   );
 }
@@ -31,9 +32,11 @@ interface PlaylistGridProps {
   onOpenFavorites: () => void;
   onImport: () => void;
   onImportYouTube: () => void;
+  /** Android: make a playlist from artists you pick. */
+  onMake?: () => void;
 }
 
-function PlaylistGrid({ onOpen, onOpenFavorites, onImport, onImportYouTube }: PlaylistGridProps) {
+function PlaylistGrid({ onOpen, onOpenFavorites, onImport, onImportYouTube, onMake }: PlaylistGridProps) {
   const { list } = usePlaylistsState();
   const favorites = useFavoritesState();
   const [creating, setCreating] = useState(false);
@@ -64,6 +67,15 @@ function PlaylistGrid({ onOpen, onOpenFavorites, onImport, onImportYouTube }: Pl
         <div className={platform.isTouch ? "contents" : "flex flex-wrap gap-2"}>
         {/* Phones: the row scrolls sideways, so the main action comes first, where it's always seen. */}
         {platform.isTouch && create}
+        {onMake && (
+          <button
+            type="button"
+            onClick={onMake}
+            className="inline-flex items-center gap-2 rounded-full bg-raised px-4 py-2 text-sm font-medium hover:bg-line"
+          >
+            <SparkleIcon size={16} /> Make from artists
+          </button>
+        )}
         <button
           type="button"
           onClick={onImport}

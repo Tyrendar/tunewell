@@ -17,7 +17,7 @@ import {
  * a desktop app has no address bar, so URL routing adds a dependency
  * without adding capability at this stage.
  */
-export type ViewId = "home" | "search" | "library" | "favorites" | "playlists" | "history" | "settings" | "import" | "import-youtube" | "artist" | "new" | "collection" | "channel" | "equalizer" | "effects" | "browse" | "taste" | "mix";
+export type ViewId = "home" | "search" | "library" | "favorites" | "playlists" | "history" | "settings" | "import" | "import-youtube" | "artist" | "new" | "collection" | "channel" | "equalizer" | "effects" | "browse" | "taste" | "mix" | "maker";
 
 /** A public playlist or an album on the music source, browsed without importing. */
 export interface CollectionRef {

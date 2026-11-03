@@ -3,7 +3,7 @@ import { recentlyPlayed } from "../home/recentlyPlayed";
 import { TrackList, TrackListSkeleton } from "../components/tracks/TrackList";
 import { TrackArtwork } from "../components/ui/Artwork";
 import { EmptyState } from "../components/ui/EmptyState";
-import { AlertIcon, FollowIcon, FollowingIcon, PlayIcon, ShuffleIcon } from "../components/ui/icons";
+import { AlertIcon, FollowIcon, FollowingIcon, PlayIcon, ShuffleIcon, SparkleIcon } from "../components/ui/icons";
 import { toast } from "../lib/toasts";
 import { followStore, useFollowing } from "../artists/followStore";
 import { artistStore, useArtistState } from "../artists/artistStore";
@@ -139,6 +139,15 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
               <ShuffleIcon size={16} /> Shuffle
             </button>
             <FollowButton page={page} />
+            {platform.isAndroid && (
+              <button
+                type="button"
+                onClick={() => onNavigate("maker", { name: page.name, id: page.id })}
+                className="inline-flex items-center gap-2 rounded-full bg-raised px-5 py-2.5 text-sm font-medium hover:bg-line"
+              >
+                <SparkleIcon size={16} /> Make a playlist
+              </button>
+            )}
           </div>
         </div>
       </header>
