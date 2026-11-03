@@ -239,6 +239,18 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
         self.call("sponsor_segments", json!({ "source_id": source_id.trim() }))
     }
 
+    fn browse(&self, kind: &str, params: Value) -> Result<Value, SourceError> {
+        let method = match kind {
+            "genres" => "browse_genres",
+            "genre" => "browse_genre",
+            "charts" => "browse_charts",
+            "podcasts" => "browse_podcasts",
+            "podcast" => "browse_podcast",
+            _ => return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown browse kind: {kind}"))),
+        };
+        self.call(method, if params.is_object() { params } else { json!({}) })
+    }
+
     fn metadata(&self, kind: &str, params: Value) -> Result<Value, SourceError> {
         let method = match kind {
             "artist" => "metadata_artist",

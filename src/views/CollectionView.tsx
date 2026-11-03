@@ -6,6 +6,7 @@ import { TrackList, TrackListSkeleton } from "../components/tracks/TrackList";
 import { EmptyState } from "../components/ui/EmptyState";
 import { AlertIcon, ChevronLeftIcon, PlayIcon, PlusIcon, ShuffleIcon } from "../components/ui/icons";
 import { artistApi } from "../artists/artistStore";
+import { browseApi, isPodcastId } from "../browse/browseApi";
 import { importApi } from "../import/importApi";
 import { youtubeImportSession } from "../import/youtubeImportSession";
 import { errorMessage } from "../lib/errors";
@@ -46,7 +47,12 @@ export function CollectionView({ collection, onNavigate }: ViewProps) {
     setState({ status: "loading", data: null, error: null });
     try {
       let data: Loaded;
-      if (collection.kind === "playlist") {
+      if (collection.kind === "playlist" && isPodcastId(collection.id)) {
+        // A podcast show (browsed on Android): its episodes.
+        const p = await browseApi.podcast(collection.id);
+        data = { title: p.title, label: "Podcast", owner: p.author, artistRefs: [], artworkUrl: p.artworkUrl, description: p.description,
+                 trackCount: null, tracks: p.tracks, truncated: false };
+      } else if (collection.kind === "playlist") {
         const p = await invoke<PlaylistPreview>("source_get_playlist", { playlistId: collection.id }).catch((e) => {
           throw toSourceError(e);
         });
@@ -73,7 +79,8 @@ export function CollectionView({ collection, onNavigate }: ViewProps) {
   const save = async (data: Loaded) => {
     if (collection.kind === "playlist") {
       // Importing reads every song (not just the preview), with the usual review.
-      void youtubeImportSession.start(`https://www.youtube.com/playlist?list=${collection.id}`);
+      // A podcast show's id is its playlist's with "MPSP" before it.
+      void youtubeImportSession.start(`https://www.youtube.com/playlist?list=${collection.id.replace(/^MPSP/, "")}`);
       onNavigate("import-youtube");
       return;
     }
@@ -142,7 +149,7 @@ export function CollectionView({ collection, onNavigate }: ViewProps) {
             <p className="mt-2 text-sm text-muted">
               {data.artistRefs.length > 0 ? <ArtistLinks track={{ artist: null, artistRefs: data.artistRefs }} /> : data.owner}
               {(data.artistRefs.length > 0 || data.owner) && ", "}
-              {data.trackCount ?? data.tracks.length} songs
+              {data.trackCount ?? data.tracks.length} {data.label === "Podcast" ? "episodes" : "songs"}
             </p>
           )}
           {data?.description && <p className="mt-2 line-clamp-2 max-w-2xl text-sm text-muted">{data.description}</p>}

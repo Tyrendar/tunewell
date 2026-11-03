@@ -13,6 +13,7 @@ import { searchStore, useSearchState } from "../search/useSearch";
 import type { SourceError } from "../sources";
 import { buttonRow } from "../components/ui/buttonRow";
 import { platform } from "../platform";
+import { BrowseHome } from "../components/browse/BrowseHome";
 
 export function SearchView() {
   const s = useSearchState();
@@ -76,7 +77,9 @@ export function SearchView() {
         {loading ? "Searching" : s.status === "success" ? `${shown} results` : ""}
       </p>
 
-      {s.status === "idle" && (
+      {s.status === "idle" && platform.isAndroid && <BrowseHome />}
+
+      {s.status === "idle" && !platform.isAndroid && (
         <EmptyState icon={SearchIcon} title="Search for music">
           Find songs, artists, albums, playlists and channels (podcasts, audiobooks, video essays), or paste a YouTube link.
         </EmptyState>

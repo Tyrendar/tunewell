@@ -17,7 +17,7 @@ import {
  * a desktop app has no address bar, so URL routing adds a dependency
  * without adding capability at this stage.
  */
-export type ViewId = "home" | "search" | "library" | "favorites" | "playlists" | "history" | "settings" | "import" | "import-youtube" | "artist" | "new" | "collection" | "channel" | "equalizer" | "effects";
+export type ViewId = "home" | "search" | "library" | "favorites" | "playlists" | "history" | "settings" | "import" | "import-youtube" | "artist" | "new" | "collection" | "channel" | "equalizer" | "effects" | "browse";
 
 /** A public playlist or an album on the music source, browsed without importing. */
 export interface CollectionRef {
@@ -32,8 +32,16 @@ export interface ChannelRef {
   name: string;
 }
 
-/** Where to go within a view: a playlist (by id), an artist, a source playlist/album, or a channel. */
-export type NavigateTarget = number | ArtistRef | CollectionRef | ChannelRef;
+/** A page of the Search tab's browsing (Android): a genre or mood, the charts, or podcasts. */
+export interface BrowseRef {
+  page: "genre" | "charts" | "podcasts";
+  /** The genre's id; for podcasts, a topic's id ("" for popular shows). */
+  id: string;
+  title: string;
+}
+
+/** Where to go within a view: a playlist (by id), an artist, a source playlist/album, a channel, or a browse page. */
+export type NavigateTarget = number | ArtistRef | CollectionRef | ChannelRef | BrowseRef;
 
 /** Props every view receives. */
 export interface ViewProps {
@@ -47,6 +55,8 @@ export interface ViewProps {
   collection?: CollectionRef;
   /** Set on a channel page. */
   channel?: ChannelRef;
+  /** Set on a browse page. */
+  browse?: BrowseRef;
 }
 
 /** Navigation for components deep in the page (artist names in lists, the player bar...). */

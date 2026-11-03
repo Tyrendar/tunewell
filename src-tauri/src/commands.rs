@@ -83,6 +83,13 @@ pub async fn player_skip_segments(state: State<'_, SourceState>, source_id: Stri
     blocking(move || source.skip_segments(&source_id)).await
 }
 
+/// Genres and moods, charts and podcasts on the music source (see `MusicSource::browse`).
+#[tauri::command]
+pub async fn source_browse(state: State<'_, SourceState>, kind: String, params: serde_json::Value) -> Result<serde_json::Value, SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.browse(&kind, params)).await
+}
+
 /// Looks an artist or song up on MusicBrainz and Last.fm (in the music service): raw tags,
 /// similar artists, release year. The app interprets and saves the answer.
 #[tauri::command]

@@ -183,6 +183,7 @@ pub fn run() {
             commands::taste_events,
             commands::taste_intent,
             commands::metadata_lookup,
+            commands::source_browse,
             commands::metadata_save_artist,
             commands::metadata_save_track,
             commands::metadata_failed,

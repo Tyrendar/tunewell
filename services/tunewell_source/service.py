@@ -11,6 +11,7 @@ from .metadata import Metadata
 from .stream import StreamService
 from .translate import Translator
 from .youtube import YouTubeMusicSource
+from .youtube_browse import Browse
 from .youtube_channel import YouTubeChannels
 from .youtube_uploads import Uploads
 from .youtube_playlist import PlaylistJobs
@@ -25,6 +26,7 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
     streams = StreamService()  # one instance: prefetches and plays share downloads
     playlists = PlaylistJobs()
     metadata = Metadata()  # one instance: its MusicBrainz rate limit is shared
+    browse = Browse(lambda: source.client)
     return {
         "ping": lambda: "pong",
         "search": source.search,
@@ -41,6 +43,11 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "lyrics": lyrics.lyrics,
         "translate": translator.translate,
         "discover": source.discover,
+        "browse_genres": browse.genres,
+        "browse_genre": browse.genre,
+        "browse_charts": browse.charts,
+        "browse_podcasts": browse.podcasts,
+        "browse_podcast": browse.podcast,
         "metadata_artist": metadata.artist,
         "metadata_track": metadata.track,
         "metadata_similar_tracks": metadata.similar_tracks,

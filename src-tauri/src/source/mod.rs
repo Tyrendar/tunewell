@@ -470,6 +470,12 @@ pub trait MusicSource: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Browsing without a search: `kind` "genres", "genre" (params: genre_id), "charts"
+    /// (country), "podcasts" (topic) or "podcast" (show_id). Not available by default.
+    fn browse(&self, _kind: &str, _params: serde_json::Value) -> Result<serde_json::Value, SourceError> {
+        Err(SourceError::new(ErrorCode::Unavailable, "this music source can't be browsed"))
+    }
+
     /// Music metadata (genres, tags, similar artists, release year) from MusicBrainz and
     /// Last.fm: `kind` "artist" (params: name) or "track" (artist, title); `lastfm_key` in
     /// the params, when the person has one. Not available by default.

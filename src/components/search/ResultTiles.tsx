@@ -35,7 +35,8 @@ export function ChannelTile({ channel }: { channel: ChannelSummary }) {
   );
 }
 
-export function PlaylistTile({ playlist }: { playlist: PlaylistResult }) {
+/** `label`: what it is when nothing else is known ("Podcast"). */
+export function PlaylistTile({ playlist, label = "Playlist" }: { playlist: PlaylistResult; label?: string }) {
   const navigate = useNavigate();
   const details = [playlist.author, playlist.trackCount !== null ? `${playlist.trackCount} songs` : null].filter(Boolean).join(", ");
   return (
@@ -43,7 +44,7 @@ export function PlaylistTile({ playlist }: { playlist: PlaylistResult }) {
       <button type="button" className={TILE} onClick={() => navigate("collection", { kind: "playlist", id: playlist.id, title: playlist.title })}>
         <TrackArtwork track={{ sourceId: playlist.id, artworkUrl: playlist.artworkUrl }} size="large" className="w-full rounded-lg" />
         <span className="mt-3 block truncate text-sm font-medium">{playlist.title}</span>
-        <span className="block truncate text-xs text-muted">{details || "Playlist"}</span>
+        <span className="block truncate text-xs text-muted">{details || label}</span>
       </button>
     </li>
   );
