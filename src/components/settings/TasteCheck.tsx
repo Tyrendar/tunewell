@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { followStore } from "../../artists/followStore";
 import { errorMessage } from "../../lib/errors";
+import { contextTagsOf } from "../../recommendations/connectContext";
 import { evaluateTaste, type Evaluation } from "../../recommendations/evaluate";
 import { learning, type Learned, type RecOrigin } from "../../recommendations/learning";
 import { tagLabel } from "../../metadata/tags";
 import { loadTasteEvents } from "../../recommendations/signals";
+import { useRecommendations } from "../../recommendations/store";
+import { metadataStore } from "../../metadata/store";
 import { SettingRow } from "./controls";
 
 const percent = (n: number) => `${Math.round(n * 100)}%`;
@@ -18,17 +21,18 @@ export function TasteCheck() {
   const [learned, setLearned] = useState<Learned | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const genreFit = useRecommendations().recs?.genreFit;
 
   const check = async () => {
     setBusy(true);
     setError(null);
     try {
-      const [events] = await Promise.all([loadTasteEvents(), followStore.load().catch(() => {}), learning.load()]);
+      const [events] = await Promise.all([loadTasteEvents(), followStore.load().catch(() => {}), learning.load(), metadataStore.load().catch(() => {})]);
       setLearned(learning.learned());
       const followed = followStore.getState().artists.map((a) => a.name);
       // Work it out after the button has shown it's busy (it takes a moment on a big history).
       await new Promise((r) => setTimeout(r, 0));
-      setResult(evaluateTaste(events, Date.now(), { followed }));
+      setResult(evaluateTaste(events, Date.now(), { followed, tagsOf: contextTagsOf }));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -72,7 +76,19 @@ export function TasteCheck() {
             </tbody>
           </table>
           <p className="mt-1 text-xs text-muted">Higher is better. "All-time only" is the profile without recent listening, skip timing and searches counted.</p>
+          {result.context && (
+            <p className="mt-2 text-sm">
+              Time of day: of the songs you went back to, {percent(result.context.with)} were in its top 50 for that time of day
+              <span className="text-muted"> ({percent(result.context.without)} without it)</span>.
+            </p>
+          )}
         </div>
+      )}
+      {genreFit !== undefined && (
+        <p className="border-t border-line px-4 py-3 text-sm">
+          "Recommended for you" matches your mix of genres {percent(genreFit)}
+          <span className="text-muted"> (as far as the genres of its artists are known)</span>.
+        </p>
       )}
       {learned && <LearnedSummary learned={learned} />}
     </div>
@@ -86,6 +102,7 @@ const ORIGIN_NAMES: Record<RecOrigin, string> = {
   similar: "Similar artists",
   explore: "Exploring",
   genre: "Genre sections",
+  moment: "For this time of day",
   discovery: "Discovery shuffle",
 };
 

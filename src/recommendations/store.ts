@@ -6,9 +6,12 @@ import { errorMessage } from "../lib/errors";
 import { platform } from "../platform";
 import { toSourceError } from "../sources/tauriSource";
 import type { DiscoverFeed, SourceTrack } from "../sources/types";
-import { recommend, RECOMMENDATIONS_VERSION, type LearnedRanking, type MusicInfo, type RecSource, type Recommendations } from "./engine";
+import { momentOf } from "./context";
+import {
+  madeForAnotherMoment, recommend, RECOMMENDATIONS_VERSION, type LearnedRanking, type MusicInfo, type RecContext, type RecSource, type Recommendations,
+} from "./engine";
 import { buildProfile, type TasteProfile, type TrackSignals } from "./profile";
-import { loadTasteEvents, signalsAt } from "./signals";
+import { loadTasteEvents, signalsAt, type TasteEvents } from "./signals";
 
 /** Recommendations are rebuilt in the background when older than this. */
 export const REFRESH_AFTER_MS = 12 * 60 * 60 * 1000;
@@ -24,6 +27,8 @@ export interface RecommendationsDeps {
   music?(profile: TasteProfile): Promise<MusicInfo | null>;
   /** What's been learned from how recommendations went (Android). */
   learned?(profile: TasteProfile): Promise<LearnedRanking | null>;
+  /** Your habits by time of day, for this moment (Android): sets are then made again for each part of the day. */
+  context?(now: number): Promise<RecContext | null>;
   now?: () => number;
 }
 
@@ -67,7 +72,9 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
       // Without music info (not looked up yet, or unavailable), recommendations are made as before.
       const music = (await deps.music?.(profile).catch(() => null)) ?? undefined;
       const learned = (await deps.learned?.(profile).catch(() => null)) ?? undefined;
-      const recs = await recommend(profile, deps.source, state.recs?.shown ?? {}, now(), Math.random, music, learned);
+      const at = now();
+      const context = (await deps.context?.(at).catch(() => null)) ?? undefined;
+      const recs = await recommend(profile, deps.source, state.recs?.shown ?? {}, at, Math.random, music, learned, context);
       set({ recs });
       await deps.save(recs).catch((e) => console.warn("Couldn't save recommendations:", e));
     } catch (e) {
@@ -92,8 +99,16 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
       // Unreadable: rebuilt below.
     }
     set({ recs: saved, loading: !saved });
-    // Old, or made the way recommendations used to be made: a new set (the old one shows meanwhile).
-    if (!saved || now() - saved.generatedAt > REFRESH_AFTER_MS || saved.version !== RECOMMENDATIONS_VERSION) await refresh();
+    // Old, or made the way recommendations used to be made, or (Android) for another part of the
+    // day: a new set (the old one shows meanwhile).
+    if (
+      !saved ||
+      now() - saved.generatedAt > REFRESH_AFTER_MS ||
+      saved.version !== RECOMMENDATIONS_VERSION ||
+      (deps.context && madeForAnotherMoment(saved, momentOf(now())))
+    ) {
+      await refresh();
+    }
   }
 
   return {
@@ -106,6 +121,11 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
     },
     /** Shows the saved set at once; rebuilds it in the background if missing or old. */
     load,
+    /** Back in the app (Android): a new set if this one was made for another part of the day. */
+    async resumed() {
+      if (!loaded || !deps.context || !state.recs || state.updating) return;
+      if (madeForAnotherMoment(state.recs, momentOf(now()))) await refresh();
+    },
     refresh,
     /** The taste profile changed (something was left out of it): a new set, whatever the saved one's age. */
     async changed() {
@@ -141,12 +161,15 @@ export const tauriRecSource: RecSource = {
   discover: () => call<DiscoverFeed>("source_discover"),
 };
 
+/** Android: the listening events the latest profile was made from (time of day is learned from the same). */
+let latestEvents: Promise<TasteEvents> | null = null;
+
 export const recommendationsStore = createRecommendationsStore({
   loadSaved: () => invoke("state_get", { key: "recommendations" }),
   save: (recs) => invoke("state_set", { key: "recommendations", value: recs }),
   // Android: the time-aware taste model (recent listening, quick skips, searches and queueing).
   signals: platform.isAndroid
-    ? () => loadTasteEvents().then((events) => signalsAt(events, Date.now()))
+    ? () => (latestEvents = loadTasteEvents()).then((events) => signalsAt(events, Date.now()))
     : () => invoke<TrackSignals[]>("recommendation_signals"),
   followed: async () => {
     await followStore.load();
@@ -155,6 +178,9 @@ export const recommendationsStore = createRecommendationsStore({
   source: tauriRecSource,
   music: platform.isAndroid ? (profile) => import("../metadata/musicInfo").then((m) => m.musicInfoFor(profile)) : undefined,
   learned: platform.isAndroid ? (profile) => import("./connectLearning").then((m) => m.learnedRankingFor(profile)) : undefined,
+  context: platform.isAndroid
+    ? async (at) => (latestEvents ? import("./connectContext").then(async (m) => m.contextFor(await latestEvents!, at)) : null)
+    : undefined,
 });
 
 export function useRecommendations() {

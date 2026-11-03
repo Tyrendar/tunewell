@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LibraryTrack } from "../library/types";
 import type { ArtistPage, DiscoverFeed, Release, SourceTrack } from "../sources/types";
-import { MIX, recommend, type LearnedRanking, type MusicInfo, type RecSource } from "./engine";
+import { calibrate, genreOverlap, madeForAnotherMoment, MIX, recommend, type LearnedRanking, type MusicInfo, type RecContext, type RecSource } from "./engine";
 import { artistKey, buildProfile, trackKey, type TrackSignals } from "./profile";
 
 const NOW = new Date(2026, 9, 8, 12).getTime();
@@ -376,5 +376,125 @@ describe("what listeners of your songs also play (music info)", () => {
     expect(all.map(trackKey)).toContain(trackKey(crowdSong));
     expect(recs.origins?.[trackKey(crowdSong)]).toBe("crowd");
     expect(recs.reasons?.[trackKey(crowdSong)]).toMatch(/^Listeners of “.+” play it$/);
+  });
+});
+
+describe("time of day (Android)", () => {
+  const NIGHT = { part: "night" as const, weekend: false };
+  const fitsNight = new Set(["portishead", "massive attack", "burial", "four tet", "thom yorke", "atoms for peace"]);
+  const context = (lift: (t: SourceTrack) => number = (t) => (fitsNight.has(artistKey(t.artist ?? "")) ? 0.8 : -0.5)): RecContext => ({ moment: NIGHT, lift });
+  const nightProfile = buildProfile([
+    ...songs("rh", "Radiohead", 4).map((t) => sig(t, { plays: 8, totalPlays: 8 })),
+    ...songs("ph", "Portishead", 4).map((t) => sig(t, { plays: 6, totalPlays: 6 })),
+    ...songs("ma", "Massive Attack", 3).map((t) => sig(t, { plays: 2, totalPlays: 2 })),
+    ...songs("bu", "Burial", 2).map((t) => sig(t, { plays: 2, totalPlays: 2 })),
+  ]);
+
+  it("without it, nothing changes: no moment, no shelf for it", async () => {
+    const recs = await recommend(nightProfile, world().source, {}, NOW, fixed);
+    expect(recs.moment).toBeUndefined();
+    expect(recs.rightNow).toBeUndefined();
+  });
+
+  it("a shelf for this moment: your songs that fit it, and new ones every few; none that don't fit", async () => {
+    const recs = await recommend(nightProfile, world().source, {}, NOW, fixed, undefined, undefined, context());
+    expect(recs.moment).toEqual(NIGHT);
+    const shelf = recs.rightNow!;
+    expect(shelf.length).toBeGreaterThanOrEqual(6);
+    expect(shelf.every((t) => fitsNight.has(artistKey(t.artist ?? "")))).toBe(true);
+    expect(shelf.some((t) => nightProfile.byKey.has(trackKey(t)))).toBe(true); // yours
+    expect(shelf.some((t) => !nightProfile.byKey.has(trackKey(t)))).toBe(true); // and new
+    const elsewhere = new Set([...recs.recommended, ...recs.discover, ...(recs.moreLikeThis?.tracks ?? []), ...(recs.becauseYouListen?.tracks ?? [])].map(trackKey));
+    expect(shelf.some((t) => elsewhere.has(trackKey(t)))).toBe(false);
+    expect(shelf.every((t) => recs.origins?.[trackKey(t)] === "moment")).toBe(true);
+    const yours = shelf.find((t) => nightProfile.byKey.has(trackKey(t)))!;
+    expect(recs.reasons?.[trackKey(yours)]).toBe("You often play it at night");
+  });
+
+  it("no habits for this moment: no shelf", async () => {
+    const recs = await recommend(nightProfile, world().source, {}, NOW, fixed, undefined, undefined, context(() => 0));
+    expect(recs.moment).toEqual(NIGHT);
+    expect(recs.rightNow).toBeNull();
+  });
+
+  it("songs that fit the moment move up in Recommended for you", async () => {
+    const countOf = (list: SourceTrack[], artist: string) => list.filter((t) => t.artist === artist).length;
+    const plain = await recommend(nightProfile, world().source, {}, NOW, fixed, undefined, undefined, context(() => 0));
+    const night = await recommend(nightProfile, world().source, {}, NOW, fixed, undefined, undefined,
+      context((t) => (t.artist === "Radiohead" ? -1 : t.artist === "Portishead" ? 1 : 0)));
+    expect(countOf(night.recommended, "Portishead")).toBeGreaterThanOrEqual(countOf(plain.recommended, "Portishead"));
+    const firstOf = (list: SourceTrack[], artist: string) => list.findIndex((t) => t.artist === artist);
+    expect(firstOf(night.recommended, "Portishead")).toBeLessThan(firstOf(night.recommended, "Radiohead"));
+  });
+
+  it("made again for each part of the day: shows a few hours apart count once", async () => {
+    const first = await recommend(nightProfile, world().source, {}, NOW, fixed, undefined, undefined, context());
+    const again = await recommend(nightProfile, world().source, first.shown, NOW + 3_600_000, fixed, undefined, undefined, context());
+    expect(Object.values(again.shown).every((times) => times.length === 1)).toBe(true);
+    const later = await recommend(nightProfile, world().source, again.shown, NOW + 7 * 3_600_000, fixed, undefined, undefined, context());
+    expect(Object.values(later.shown).some((times) => times.length === 2)).toBe(true);
+    const plain = await recommend(nightProfile, world().source, (await recommend(nightProfile, world().source, {}, NOW, fixed)).shown, NOW + 3_600_000, fixed);
+    expect(Object.values(plain.shown).some((times) => times.length === 2)).toBe(true); // as before without it
+  });
+
+  it("a set made for another moment is out of date", () => {
+    expect(madeForAnotherMoment({ moment: NIGHT }, NIGHT)).toBe(false);
+    expect(madeForAnotherMoment({ moment: NIGHT }, { part: "morning", weekend: false })).toBe(true);
+    expect(madeForAnotherMoment({ moment: NIGHT }, { part: "night", weekend: true })).toBe(true);
+    expect(madeForAnotherMoment({}, NIGHT)).toBe(true);
+  });
+});
+
+describe("kept to your mix of genres (calibration)", () => {
+  const item = (genre: string, score: number, i: number) => ({ c: { id: `${genre}${i}`, genre }, score });
+  const shares = (c: { genre: string }) => new Map(c.genre ? [[c.genre, 1]] : []);
+
+  it("half rock, half jazz: the first picks are about half each, though rock scores higher", () => {
+    const scored = [...Array.from({ length: 10 }, (_, i) => item("rock", 1, i)), ...Array.from({ length: 10 }, (_, i) => item("jazz", 0.8, i))];
+    const target = new Map([["rock", 0.5], ["jazz", 0.5]]);
+    const first10 = calibrate(scored, target, shares).slice(0, 10);
+    const rock = first10.filter((c) => c.genre === "rock").length;
+    expect(rock).toBeGreaterThanOrEqual(4);
+    expect(rock).toBeLessThanOrEqual(6);
+    expect(genreOverlap(first10, target, shares)).toBeGreaterThan(0.8);
+    expect(genreOverlap(scored.slice(0, 10).map((x) => x.c), target, shares)).toBe(0.5); // by score alone: all rock
+  });
+
+  it("a much better song still comes first; unknown genres neither help nor hurt; nothing is lost", () => {
+    const scored = [item("jazz", 3, 0), item("", 2, 1), ...Array.from({ length: 6 }, (_, i) => item("rock", 1, i))];
+    const out = calibrate(scored, new Map([["rock", 0.9], ["jazz", 0.1]]), shares);
+    expect(out.slice(0, 2).map((c) => c.id).sort()).toEqual(["1", "jazz0"]);
+    expect(out).toHaveLength(scored.length);
+    expect(new Set(out).size).toBe(scored.length);
+  });
+
+  it("with music info's genres: more good artists than places, Recommended for you is kept closer to your mix", async () => {
+    // Eight rock artists you play a little more, eight jazz ones a little less; you like both about equally.
+    const rock = Array.from({ length: 8 }, (_, i) => `Rock ${i}`);
+    const jazz = Array.from({ length: 8 }, (_, i) => `Jazz ${i}`);
+    const profile = buildProfile([
+      ...rock.map((a) => sig(song(`${a}-mine`, a), { plays: 12, totalPlays: 12 })),
+      ...jazz.map((a) => sig(song(`${a}-mine`, a), { plays: 8, totalPlays: 8 })),
+    ]);
+    const source: RecSource = {
+      artist: async (ref) => ({ id: ref.name, name: ref.name, description: null, artworkUrl: null, appearsOn: [], popular: songs(`${ref.name}-`, ref.name, 6), related: [], albums: [], singles: [] }),
+      similar: async () => [],
+      discover: async () => ({ newReleases: [], trending: [], topSongs: [] }),
+    };
+    const genreOf = (name: string) => new Map([[name.startsWith("Rock") ? "rock" : "jazz", 1]]);
+    const jazzIn = (list: SourceTrack[]) => list.filter((t) => t.artist?.startsWith("Jazz")).length;
+    const unbalanced = await recommend(profile, source, {}, NOW, fixed);
+    expect(jazzIn(unbalanced.recommended)).toBe(0); // only your eight most played artists are looked at: all rock
+    const recs = await recommend(profile, source, {}, NOW, fixed, {
+      similar: () => [],
+      preference: () => null,
+      likedTag: () => null,
+      explore: () => ({ deeper: null, next: null }),
+      genreMix: () => new Map([["rock", 0.5], ["jazz", 0.5]]),
+      genresOf: genreOf,
+    });
+    expect(jazzIn(recs.recommended)).toBeGreaterThanOrEqual(6);
+    expect(recs.genreFit).toBeGreaterThan(0.8);
+    expect(recs.recommended).toHaveLength(unbalanced.recommended.length);
   });
 });

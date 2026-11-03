@@ -1,4 +1,5 @@
 import type { ArtistPage, ArtistRef, DiscoverFeed, Release, SourceTrack } from "../sources/types";
+import { momentKey, rankForMoment, type Moment } from "./context";
 import { artistKey, artistsOf, trackKey, type TasteProfile } from "./profile";
 
 /**
@@ -14,7 +15,7 @@ export interface RecSource {
 export type Pool = "familiar" | "adjacent" | "explore";
 
 /** Where a recommended song came from (learning.ts learns which work for you). */
-export type RecOrigin = "radio" | "crowd" | "familiar" | "similar" | "explore" | "genre" | "discovery";
+export type RecOrigin = "radio" | "crowd" | "familiar" | "similar" | "explore" | "genre" | "moment" | "discovery";
 
 /** What's been learned from how recommendations went (Android): optional. */
 export interface LearnedRanking {
@@ -22,6 +23,13 @@ export interface LearnedRanking {
   weight(origin: RecOrigin, track: SourceTrack): number;
   /** How many of each pool "Recommended for you" takes. */
   mix: Record<Pool, number>;
+}
+
+/** Your habits by time of day (Android, context.ts), for the moment recommendations are made for: optional. */
+export interface RecContext {
+  moment: Moment;
+  /** How much more (above 0) or less you play this song, or its kind of music, at this moment (-1..1). */
+  lift(track: SourceTrack): number;
 }
 
 /**
@@ -37,6 +45,10 @@ export interface MusicInfo {
   likedTag(name: string): string | null;
   /** Songs listeners of each of these songs also play (Last.fm, found on the source); optional. */
   crowd?(seeds: SourceTrack[]): Promise<{ seed: SourceTrack; tracks: SourceTrack[] }[]>;
+  /** Your mix of genres (shares adding up to 1), for keeping "Recommended for you" to it; optional. */
+  genreMix?(): ReadonlyMap<string, number>;
+  /** An artist's genres as shares adding up to 1 (empty when unknown). */
+  genresOf?(name: string): ReadonlyMap<string, number>;
   /** Genre exploration: more of a genre you like, and the genre next to it (artists new to you). */
   explore(day: number): {
     deeper: { genre: string; artists: string[] } | null;
@@ -97,6 +109,11 @@ export interface Recommendations {
   /** Music info (Android): more of a genre you like, and a genre next to it. */
   genreDeeper?: { genre: string; tracks: SourceTrack[] } | null;
   genreNext?: { genre: string; near: string; tracks: SourceTrack[] } | null;
+  /** Time of day (Android): the moment it was made for, and songs for it (yours you play then, and new ones that fit). */
+  moment?: Moment;
+  rightNow?: SourceTrack[] | null;
+  /** How close "Recommended for you" is to your mix of genres (0..1, music info). */
+  genreFit?: number;
 }
 
 interface Candidate {
@@ -131,7 +148,21 @@ export const RANK = {
   lastfmSimilar: 1.5,
   /** What's been learned (a weight around 1) moves a song by this much of its log. */
   learned: 0.35,
+  /** Time of day: a song that fits this moment (lift up to 1) moves up this much. */
+  context: 0.3,
 };
+
+/**
+ * Keeping "Recommended for you" to your mix of genres (calibration): each pick weighs its score
+ * against how much further from yours it takes the list's genres (KL divergence, times the
+ * songs counted), this much.
+ * Someone who plays 70% rap and 30% jazz gets some jazz too, not only the rap that scores highest.
+ */
+export const CALIBRATION = { weight: 0.4, smoothing: 0.01, considered: 150 };
+/** Time of day: songs in the shelf, how well a song must fit, and how often a new one comes in (1 in N). */
+const RIGHT_NOW = { size: 12, minLift: 0.25, minSongs: 6, newEvery: 3 };
+/** Rebuilt for a new part of the day: shows this close together count as one (not three in a day). */
+const SHOWN_SPACING = 6 * 60 * 60 * 1000;
 /** Songs whose listeners' other songs are asked for (the first seeds). */
 const CROWD_SEEDS = 3;
 /** Genre sections: artists asked for, and songs taken from each. */
@@ -156,14 +187,27 @@ export async function recommend(
   random: () => number = Math.random,
   music?: MusicInfo,
   learned?: LearnedRanking,
+  context?: RecContext,
 ): Promise<Recommendations> {
   const known = new Set(profile.artists.map((a) => artistKey(a.name)));
-  const topArtists = profile.artists.slice(0, LIMITS.topArtists);
-  const maxArtistScore = topArtists[0]?.score ?? 1;
+  const maxArtistScore = profile.artists[0]?.score ?? 1;
+  // The artists whose songs are looked at: the ones you like most, kept to your mix of genres
+  // (music info), so a genre you play less still gets some (else nothing of it could be picked).
+  const target = music?.genreMix?.();
+  const topArtists =
+    target && target.size > 0 && music?.genresOf
+      ? calibrate(
+          profile.artists.slice(0, CALIBRATION.considered).map((a) => ({ c: a, score: a.score / maxArtistScore })),
+          target,
+          (a) => music.genresOf!(a.name),
+          LIMITS.topArtists,
+        ).slice(0, LIMITS.topArtists)
+      : profile.artists.slice(0, LIMITS.topArtists);
 
   // 1. The person's artists, songs like their favourites, and what's new.
   const recent = mostRecent(profile);
-  const seeds = pickSeeds(profile, recent, random);
+  // Seeds lean to songs you play at this time of day (when your habits are known).
+  const seeds = pickSeeds(profile, recent, random, context ? (t) => Math.exp(context.lift(t)) : undefined);
   const [pages, radios, feed, crowd] = await Promise.all([
     Promise.all(topArtists.map((a) => settled(source.artist({ name: a.name, id: null })))),
     Promise.all(seeds.map((s) => settled(source.similar(s)))),
@@ -242,15 +286,18 @@ export async function recommend(
     c.crowd ? "crowd" : c.viaSeeds.size > 0 ? "radio" : c.pool === "familiar" ? "familiar" : c.pool === "adjacent" ? "similar" : "explore";
   // What's been learned: kinds of recommendation (and genres of new music) you take to move up.
   const learnedLift = (c: Candidate) => (learned ? RANK.learned * Math.log(learned.weight(originOf(c), c.track)) : 0);
+  const contextLift = (c: Candidate) => (context ? RANK.context * context.lift(c.track) : 0);
   const scoreOf = (c: Candidate) =>
     learnedLift(c) +
+    contextLift(c) +
     c.affinity +
     RANK.support * Math.min(c.support - 1, RANK.maxSupport) +
     RANK.closeness * c.closeness +
     novelty(c, profile) -
     repeatPenalty(c.key, profile, shown, now) +
     random() * RANK.jitter;
-  const ranked = usable.map((c) => ({ c, score: scoreOf(c) })).sort((a, b) => b.score - a.score).map((x) => x.c);
+  const scored = usable.map((c) => ({ c, score: scoreOf(c) })).sort((a, b) => b.score - a.score);
+  const ranked = scored.map((x) => x.c);
 
   // 5. Sections. A song appears in one section at most; the narrow sections are filled first
   //    so the broad "Recommended for you" doesn't leave them empty.
@@ -261,7 +308,12 @@ export async function recommend(
     : null;
   const because = becauseYouListen(profile, okPages, ranked, used, now);
   const discover = take(ranked.filter((c) => c.pool === "explore"), SIZES.section, used, new Map(), 1).map((c) => c.track);
-  const recommended = mixPools(ranked, used, learned?.mix);
+  const rightNow = context ? momentSongs(profile, ranked, used, shown, context) : null;
+  // Kept to your mix of genres (music info), like the artists the candidates came from.
+  const genresOf = music?.genresOf ? (c: Candidate) => music.genresOf!(mainName(c.track)) : null;
+  const calibrated = !!(target && target.size > 0 && genresOf);
+  const recommended = mixPools(calibrated ? calibrate(scored, target!, genresOf!) : ranked, used, learned?.mix);
+  const genreFit = calibrated ? genreOverlap(recommended, target!, genresOf!) : undefined;
   const rediscover = rediscoverTracks(profile, shown, now);
 
   // Genre sections: popular songs of artists in the genre, new to you, at most two each.
@@ -294,6 +346,12 @@ export async function recommend(
   const origins: Record<string, RecOrigin> = {};
   for (const c of ranked) origins[c.key] = originOf(c);
   for (const t of [...deeperTracks, ...nextTracks]) origins[trackKey(t)] = "genre";
+  if (rightNow) {
+    for (const { track, yours } of rightNow) {
+      origins[trackKey(track)] = "moment";
+      if (yours) explain(track, `You often play it ${MOMENT_WORDS[context!.moment.part]}`);
+    }
+  }
   if (exploration.deeper) deeperTracks.forEach((t) => explain(t, `More ${exploration.deeper!.genre}`));
   if (exploration.next) nextTracks.forEach((t) => explain(t, `Next to ${exploration.next!.near}`));
 
@@ -307,13 +365,14 @@ export async function recommend(
     rediscover,
     newReleases: newReleases(profile, okPages, feed, now),
     shown,
+    ...((music || context) && { reasons, origins }),
     ...(music && {
-      reasons,
-      origins,
       genreDeeper: exploration.deeper && deeperTracks.length > 0 ? { genre: exploration.deeper.genre, tracks: deeperTracks } : null,
       genreNext:
         exploration.next && nextTracks.length > 0 ? { genre: exploration.next.genre, near: exploration.next.near, tracks: nextTracks } : null,
     }),
+    ...(genreFit !== undefined && { genreFit }),
+    ...(context && { moment: context.moment, rightNow: rightNow ? rightNow.map((x) => x.track) : null }),
   };
   for (const t of [
     ...result.recommended,
@@ -323,8 +382,12 @@ export async function recommend(
     ...rediscover,
     ...deeperTracks,
     ...nextTracks,
+    ...(rightNow ?? []).map((x) => x.track),
   ]) {
-    (shown[trackKey(t)] ??= []).push(now);
+    const times = (shown[trackKey(t)] ??= []);
+    // Rebuilt for each part of the day (Android): shown again within hours counts once.
+    if (context && times.length > 0 && now - times[times.length - 1] < SHOWN_SPACING) continue;
+    times.push(now);
   }
   return result;
 }
@@ -351,7 +414,7 @@ function take(list: Candidate[], n: number, used: Set<string>, perArtistCount = 
  * the best few (the better loved, the likelier), at most two per artist, so the picks change
  * from one set to the next while always starting from songs you love.
  */
-function pickSeeds(profile: TasteProfile, recent: SourceTrack | undefined, random: () => number): SourceTrack[] {
+function pickSeeds(profile: TasteProfile, recent: SourceTrack | undefined, random: () => number, fit?: (t: SourceTrack) => number): SourceTrack[] {
   const pool = profile.tracks.filter((t) => t.score > 0).slice(0, LIMITS.seedPool);
   const seeds: SourceTrack[] = recent ? [recent] : [];
   const perArtist = new Map<string, number>();
@@ -361,9 +424,10 @@ function pickSeeds(profile: TasteProfile, recent: SourceTrack | undefined, rando
   while (seeds.length < LIMITS.seeds && left.length > 0) {
     const open = left.filter((t) => (perArtist.get(mainArtist(asSourceTrack(t.signals.track))) ?? 0) < LIMITS.seedsPerArtist);
     if (open.length === 0) break;
-    const total = open.reduce((sum, t) => sum + t.score, 0);
+    const weightOf = (t: (typeof open)[number]) => (fit ? t.score * fit(asSourceTrack(t.signals.track)) : t.score);
+    const total = open.reduce((sum, t) => sum + weightOf(t), 0);
     let roll = random() * total;
-    const pick = open.find((t) => (roll -= t.score) <= 0) ?? open[open.length - 1];
+    const pick = open.find((t) => (roll -= weightOf(t)) <= 0) ?? open[open.length - 1];
     left.splice(left.indexOf(pick), 1);
     const track = asSourceTrack(pick.signals.track);
     seeds.push(track);
@@ -522,6 +586,120 @@ function mixPools(ranked: Candidate[], used: Set<string>, mix: Record<Pool, numb
   }
   return [...out, ...extra];
 }
+
+/**
+ * Calibration (Steck, "Calibrated recommendations", 2018): candidates reordered so that the
+ * first ones, taken together, have about your mix of genres. Each next pick is the one whose
+ * score, less how much further from your mix it takes the list (the change in n × KL, so the
+ * pull stays the same however long the list), is highest. Songs whose genres aren't known
+ * neither help nor hurt. The rest follow in their own order.
+ */
+export function calibrate<C>(
+  scored: { c: C; score: number }[],
+  target: ReadonlyMap<string, number>,
+  genresOf: (c: C) => ReadonlyMap<string, number>,
+  picks = 3 * (MIX.familiar + MIX.adjacent + MIX.explore),
+): C[] {
+  const left = scored.slice(0, CALIBRATION.considered);
+  const sum = new Map<string, number>();
+  let counted = 0;
+  const out: C[] = [];
+  const none = new Map<string, number>();
+  /** n × KL(your mix ‖ the list's), with `extra` added to the list. */
+  const spread = (extra: ReadonlyMap<string, number>) => {
+    const n = counted + (extra.size > 0 ? 1 : 0);
+    if (n === 0) return 0;
+    let d = 0;
+    for (const [g, p] of target) {
+      const q = ((sum.get(g) ?? 0) + (extra.get(g) ?? 0)) / n;
+      d += p * Math.log(p / ((1 - CALIBRATION.smoothing) * q + CALIBRATION.smoothing * p));
+    }
+    return n * d;
+  };
+  while (out.length < picks && left.length > 0) {
+    const now = spread(none);
+    let best = 0;
+    let bestValue = -Infinity;
+    for (let i = 0; i < left.length; i++) {
+      const genres = genresOf(left[i].c);
+      const value = left[i].score - (genres.size > 0 ? CALIBRATION.weight * (spread(genres) - now) : 0);
+      if (value > bestValue) [best, bestValue] = [i, value];
+    }
+    const [{ c }] = left.splice(best, 1);
+    const genres = genresOf(c);
+    if (genres.size > 0) {
+      counted++;
+      for (const [g, share] of genres) sum.set(g, (sum.get(g) ?? 0) + share);
+    }
+    out.push(c);
+  }
+  const taken = new Set(out);
+  return [...out, ...scored.map((x) => x.c).filter((c) => !taken.has(c))];
+}
+
+/** 0..1: how much a list's genres overlap with your mix (1: the same shares). */
+export function genreOverlap<C>(list: C[], target: ReadonlyMap<string, number>, genresOf: (c: C) => ReadonlyMap<string, number>): number {
+  const sum = new Map<string, number>();
+  let n = 0;
+  for (const c of list) {
+    const g = genresOf(c);
+    if (g.size === 0) continue;
+    n++;
+    for (const [tag, share] of g) sum.set(tag, (sum.get(tag) ?? 0) + share);
+  }
+  if (n === 0) return 0;
+  let overlap = 0;
+  for (const [tag, p] of target) overlap += Math.min(p, (sum.get(tag) ?? 0) / n);
+  return Math.round(overlap * 1000) / 1000;
+}
+
+const MOMENT_WORDS: Record<Moment["part"], string> = { morning: "in the morning", afternoon: "in the afternoon", evening: "in the evening", night: "at night" };
+
+/**
+ * Songs for this moment: yours that you play at this time of day more than at others (by how
+ * much you like them and how well they fit), with a new one that fits every few songs.
+ * Null when your habits don't tell this moment apart.
+ */
+function momentSongs(profile: TasteProfile, ranked: Candidate[], used: Set<string>, shown: Record<string, number[]>, context: RecContext) {
+  const yours = profile.tracks
+    .filter((t) => t.score > 0 && !used.has(t.key) && !unwanted(profile, t.key, [mainArtist(asSourceTrack(t.signals.track))]))
+    .filter((t) => showsWithoutPlay(t.key, profile, shown, 0) < LIMITS.maxShowsWithoutPlay)
+    .map((t) => {
+      const track = asSourceTrack(t.signals.track);
+      return { track, lift: context.lift(track), score: t.score };
+    })
+    .filter((t) => t.lift >= RIGHT_NOW.minLift)
+    .sort((a, b) => rankForMoment(b.score, b.lift) - rankForMoment(a.score, a.lift));
+  const fresh = ranked.filter((c) => c.pool !== "familiar" && !used.has(c.key) && context.lift(c.track) >= RIGHT_NOW.minLift);
+  const out: { track: SourceTrack; yours: boolean }[] = [];
+  const perArtist = new Map<string, number>();
+  const fits = (t: SourceTrack) => (perArtist.get(mainArtist(t)) ?? 0) < LIMITS.perArtist && !used.has(trackKey(t));
+  const put = (t: SourceTrack, mine: boolean) => {
+    out.push({ track: t, yours: mine });
+    used.add(trackKey(t));
+    perArtist.set(mainArtist(t), (perArtist.get(mainArtist(t)) ?? 0) + 1);
+  };
+  let y = 0;
+  let f = 0;
+  while (out.length < RIGHT_NOW.size && (y < yours.length || f < fresh.length)) {
+    const wantNew = (out.length + 1) % RIGHT_NOW.newEvery === 0;
+    if ((wantNew || y >= yours.length) && f < fresh.length) {
+      const c = fresh[f++];
+      if (fits(c.track)) put(c.track, false);
+    } else {
+      const t = yours[y++];
+      if (fits(t.track)) put(t.track, true);
+    }
+  }
+  if (out.length < RIGHT_NOW.minSongs) {
+    out.forEach((x) => used.delete(trackKey(x.track)));
+    return null;
+  }
+  return out;
+}
+
+/** Saved recommendations were made for another moment than this one (Android: made again). */
+export const madeForAnotherMoment = (recs: Pick<Recommendations, "moment">, now: Moment) => !recs.moment || momentKey(recs.moment) !== momentKey(now);
 
 function becauseYouListen(profile: TasteProfile, pages: ArtistPage[], ranked: Candidate[], used: Set<string>, now: number) {
   // Rotate daily between the top three artists, so the section changes.

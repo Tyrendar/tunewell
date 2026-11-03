@@ -1,3 +1,4 @@
+import { learnContext, momentKey, momentOf, rankForMoment, type Moment, type TagsOf } from "./context";
 import { artistKey, artistsOf, buildProfile, trackKey, type TasteProfile } from "./profile";
 import { signalsAt, type TasteEvents, type TimedSignals } from "./signals";
 
@@ -13,6 +14,10 @@ import { signalsAt, type TasteEvents, type TimedSignals } from "./signals";
  *
  * Both ways of scoring songs are measured, so a change to the model can be seen to help (or not):
  * all-time totals (as on the desktop app) and the time-aware model (Android, signals.ts).
+ *
+ * Time of day (context.ts) is measured the same way: for each part of the day (weekday or
+ * weekend), the songs you went back to then, in the top 50 of your songs ranked for that moment,
+ * against the same ranking without the time of day.
  */
 
 export interface Scores {
@@ -29,6 +34,8 @@ export interface Evaluation {
   weeks: number;
   allTime: Scores;
   timeAware: Scores;
+  /** Songs you went back to, in the top 50 for the moment you played them: without and with time of day. */
+  context: { without: number; with: number } | null;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -41,11 +48,12 @@ const QUICK_SKIP_MS = 15_000;
 /** A week needs this many songs known before it to be measured. */
 const MIN_KNOWN = 15;
 
-export function evaluateTaste(events: TasteEvents, now: number, options: { weeks?: number; followed?: string[] } = {}): Evaluation {
+export function evaluateTaste(events: TasteEvents, now: number, options: { weeks?: number; followed?: string[]; tagsOf?: TagsOf } = {}): Evaluation {
   const weeks = options.weeks ?? 8;
   const byId = new Map(events.signals.map((s) => [s.track.id, s]));
   const totals = { allTime: { songs: 0, artists: 0, skips: 0, skipWeeks: 0 }, timeAware: { songs: 0, artists: 0, skips: 0, skipWeeks: 0 } };
   let measured = 0;
+  const context = { without: 0, with: 0, songs: 0 };
 
   for (let w = weeks; w >= 1; w--) {
     const start = now - w * 7 * DAY;
@@ -70,6 +78,30 @@ export function evaluateTaste(events: TasteEvents, now: number, options: { weeks
     if (wentBack.size === 0) continue;
     measured++;
 
+    // Time of day: the songs gone back to at each moment, ranked for it (and without it).
+    const habits = learnContext(events, start, options.tagsOf);
+    if (habits.plays > 0) {
+      const byMoment = new Map<string, { m: Moment; ids: Set<number> }>();
+      for (const p of inWeek(events.plays)) {
+        if (!wentBack.has(p.trackId)) continue;
+        const m = momentOf(p.at);
+        const k = momentKey(m);
+        const entry = byMoment.get(k) ?? { m, ids: new Set<number>() };
+        entry.ids.add(p.trackId);
+        byMoment.set(k, entry);
+      }
+      const scored = known.map((s) => ({ s, base: Math.log1p(Math.max(0, s.taste)) }));
+      for (const { m, ids } of byMoment.values()) {
+        const top = (rank: (x: (typeof scored)[number]) => number) =>
+          new Set(scored.map((x) => ({ id: x.s.track.id, r: rank(x) })).sort((a, b) => b.r - a.r).slice(0, TOP_SONGS).map((x) => x.id));
+        const without = top((x) => x.base);
+        const withIt = top((x) => rankForMoment(x.s.taste, habits.lift({ ...x.s.track, artist: x.s.track.artistName }, m)));
+        context.songs += ids.size;
+        context.without += [...ids].filter((id) => without.has(id)).length;
+        context.with += [...ids].filter((id) => withIt.has(id)).length;
+      }
+    }
+
     const withoutTaste = known.map(({ taste: _taste, ...s }) => s);
     for (const [name, profile] of [
       ["allTime", buildProfile(withoutTaste, { followed: options.followed })],
@@ -91,7 +123,12 @@ export function evaluateTaste(events: TasteEvents, now: number, options: { weeks
     artists: round(t.artists / Math.max(1, measured)),
     skips: t.skipWeeks > 0 ? round(t.skips / t.skipWeeks) : null,
   });
-  return { weeks: measured, allTime: average(totals.allTime), timeAware: average(totals.timeAware) };
+  return {
+    weeks: measured,
+    allTime: average(totals.allTime),
+    timeAware: average(totals.timeAware),
+    context: context.songs > 0 ? { without: round(context.without / context.songs), with: round(context.with / context.songs) } : null,
+  };
 }
 
 function score(profile: TasteProfile, known: TimedSignals[], wentBack: Set<number>, artistsPlayed: Set<string>, skipped: Set<number>): Scores {

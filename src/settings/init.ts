@@ -86,6 +86,13 @@ function startReliability(): () => void {
   // Save at once when the window is hidden or closing (position otherwise saved every few seconds).
   const flushIfHidden = () => document.visibilityState === "hidden" && persistence.flush();
   document.addEventListener("visibilitychange", flushIfHidden);
+  // Android: back in the app at another time of day, recommendations for it.
+  const onResume = () => {
+    if (document.visibilityState === "visible") {
+      void import("../recommendations/store").then(({ recommendationsStore }) => recommendationsStore.resumed());
+    }
+  };
+  if (platform.isAndroid) document.addEventListener("visibilitychange", onResume);
   window.addEventListener("pagehide", persistence.flush);
   return () => {
     stopMetadata();
@@ -95,6 +102,7 @@ function startReliability(): () => void {
     stopPrefetch();
     persistence.stop();
     document.removeEventListener("visibilitychange", flushIfHidden);
+    document.removeEventListener("visibilitychange", onResume);
     window.removeEventListener("pagehide", persistence.flush);
   };
 }

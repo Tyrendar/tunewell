@@ -9,11 +9,18 @@ import { libraryStore, useLibraryState } from "../library/useLibrary";
 import { toSourceTrack } from "../library/types";
 import type { ViewProps } from "../navigation";
 import { platform } from "../platform";
+import type { Moment } from "../recommendations/context";
 import { trackKey } from "../recommendations/profile";
 import { recommendationsStore, useRecommendations } from "../recommendations/store";
 import type { SourceTrack } from "../sources/types";
 
 const SHELF_SIZE = 12;
+
+/** The time-of-day shelf's title: "Your evening", "Weekend morning", "Late night". */
+function momentTitle(m: Moment): string {
+  if (m.part === "night") return m.weekend ? "Weekend night" : "Late night";
+  return m.weekend ? `Weekend ${m.part}` : `Your ${m.part}`;
+}
 
 export function HomeView({ onNavigate }: ViewProps) {
   const recent = useLibraryState().recently_played;
@@ -100,6 +107,14 @@ export function HomeView({ onNavigate }: ViewProps) {
             action={platform.isTouch ? refreshLink : undefined}
             reasonOf={reasonOf} originOf={originOf}
           />
+          {recs.moment && recs.rightNow && (
+            <TrackShelf
+              title={momentTitle(recs.moment)}
+              subtitle="What you play around this time, and new songs that fit"
+              tracks={recs.rightNow}
+              reasonOf={reasonOf} originOf={originOf}
+            />
+          )}
           {platform.isAndroid && <ArtistsForYouShelf onNavigate={onNavigate} />}
           {recs.becauseYouListen && (
             <TrackShelf title={`Because you listen to ${recs.becauseYouListen.artist}`} tracks={recs.becauseYouListen.tracks} reasonOf={reasonOf} originOf={originOf} />

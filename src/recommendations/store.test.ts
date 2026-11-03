@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Recommendations } from "./engine";
+import { momentOf } from "./context";
 import { createRecommendationsStore, REFRESH_AFTER_MS, type RecommendationsDeps } from "./store";
 
 const empty = { newReleases: [], trending: [], topSongs: [] };
@@ -70,5 +71,50 @@ describe("recommendations store", () => {
     const { d, calls } = deps({ generatedAt: "yesterday" }, 5);
     await createRecommendationsStore(d).load();
     expect(calls).toContain("signals");
+  });
+
+  describe("time of day (Android)", () => {
+    const morning = new Date(2026, 9, 1, 9).getTime(); // a Thursday
+    const evening = new Date(2026, 9, 1, 19).getTime();
+    const withContext = (stored: unknown, clock: { now: number }) => {
+      const { d, calls } = deps(stored, 0);
+      d.now = () => clock.now;
+      d.context = async (at) => ({ moment: momentOf(at), lift: () => 0 });
+      return { d, calls };
+    };
+
+    it("a fresh set made for another part of the day is made again; one for this part isn't", async () => {
+      const clock = { now: evening };
+      const other = withContext({ ...saved(evening - 60_000), moment: momentOf(morning) }, clock);
+      const store = createRecommendationsStore(other.d);
+      await store.load();
+      expect(other.calls).toEqual(["signals", "save"]);
+      expect(store.getState().recs?.moment).toEqual(momentOf(evening));
+      const same = withContext({ ...saved(evening - 60_000), moment: momentOf(evening) }, clock);
+      await createRecommendationsStore(same.d).load();
+      expect(same.calls).toEqual([]);
+    });
+
+    it("back in the app later in the day: made again; at the same part of the day: not", async () => {
+      const clock = { now: morning };
+      const { d, calls } = withContext(null, clock);
+      const store = createRecommendationsStore(d);
+      await store.load();
+      calls.length = 0;
+      clock.now = morning + 60 * 60_000;
+      await store.resumed();
+      expect(calls).toEqual([]);
+      clock.now = evening;
+      await store.resumed();
+      expect(calls).toEqual(["signals", "save"]);
+    });
+
+    it("without it (the desktop app), the part of the day changes nothing", async () => {
+      const { d, calls } = deps({ ...saved(evening - 60_000) }, evening);
+      const store = createRecommendationsStore(d);
+      await store.load();
+      await store.resumed();
+      expect(calls).toEqual([]);
+    });
   });
 });
