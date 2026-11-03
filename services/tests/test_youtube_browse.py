@@ -1,6 +1,6 @@
 import unittest
 
-from tunewell_source.errors import InvalidRequest, NetworkError
+from tunewell_source.errors import InvalidRequest, NetworkError, NotFound
 from tunewell_source.youtube_browse import Browse
 
 import requests
@@ -130,6 +130,23 @@ class ChartsTests(unittest.TestCase):
         self.assertEqual(browse(client).charts()["country"], "ZZ")
         with self.assertRaises(InvalidRequest):
             browse(client).charts("USA")
+
+
+class ArtistsTests(unittest.TestCase):
+    def test_artists_by_name_in_order_without_the_missing_or_repeated(self):
+        known = {"Björk": {"id": "UCb", "name": "Björk", "artworkUrl": None}, "Bjork": {"id": "UCb", "name": "Björk", "artworkUrl": None},
+                 "Portishead": {"id": "UCp", "name": "Portishead", "artworkUrl": "https://img/p"}}
+
+        def find(name):
+            if name not in known:
+                raise NotFound(name)
+            return known[name]
+
+        result = Browse(lambda: None, find).artists(["Portishead", "Nobody", "Björk", "Bjork", " "])
+        self.assertEqual([a["id"] for a in result["artists"]], ["UCp", "UCb"])
+
+    def test_no_names_no_lookups(self):
+        self.assertEqual(Browse(lambda: None, lambda n: 1 / 0).artists([]), {"artists": []})
 
 
 class PodcastTests(unittest.TestCase):

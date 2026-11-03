@@ -24,10 +24,16 @@ PODCAST_LIMIT = 20
 EPISODE_LIMIT = 100
 
 
+#: Artists looked up at once by name.
+ARTIST_LIMIT = 40
+
+
 class Browse:
-    def __init__(self, client_of) -> None:
+    def __init__(self, client_of, find_artist=None) -> None:
         #: () -> the ytmusicapi client (made when first needed, shared with search).
         self._client_of = client_of
+        #: name -> {id, name, artworkUrl} (the source's artist lookup).
+        self._find_artist = find_artist
 
     def _browse(self, browse_id: str, params: str | None = None) -> dict[str, Any]:
         body: dict[str, Any] = {"browseId": browse_id}
@@ -149,6 +155,27 @@ class Browse:
             if shows:
                 break  # the first shelf of shows: "Popular shows"
         return {"shows": shows}
+
+    def artists(self, names: list[str] | None = None) -> dict[str, Any]:
+        """Artists by name, in that order, with their pictures; names not found are left out."""
+        wanted = [n.strip() for n in (names or []) if isinstance(n, str) and n.strip()][:ARTIST_LIMIT]
+        if self._find_artist is None or not wanted:
+            return {"artists": []}
+
+        def find(name):
+            try:
+                return self._find_artist(name)
+            except Exception:  # not found, or a failed request: just not listed
+                return None
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            found = [a for a in pool.map(find, wanted) if a]
+        unique, seen = [], set()
+        for a in found:
+            if a["id"] not in seen:
+                seen.add(a["id"])
+                unique.append(a)
+        return {"artists": unique}
 
     def podcast(self, show_id: str) -> dict[str, Any]:
         """A podcast show with its episodes, in the shape of a playlist preview."""

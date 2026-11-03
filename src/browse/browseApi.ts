@@ -60,6 +60,8 @@ export const browseApi = {
   podcasts: (topic?: { query: string; shows: string[] }) =>
     browse<{ shows: PodcastShow[] }>("podcasts", topic ? { topic: topic.query, names: topic.shows } : {}).then((r) => r.shows),
   podcast: (id: string) => browse<PlaylistPreview>("podcast", { show_id: id }),
+  /** Artists by name, with their pictures (names not found are left out). */
+  artists: (names: string[]) => browse<{ artists: ArtistSummary[] }>("artists", { names }).then((r) => r.artists),
   /** Forgets what was kept (tests). */
   clear: () => kept.clear(),
 };

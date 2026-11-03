@@ -19,6 +19,7 @@ import {
   Back10Icon,
   ChevronDownIcon,
   EqualizerIcon,
+  FollowIcon,
   Forward10Icon,
   LyricsIcon,
   MoreIcon,
@@ -49,6 +50,7 @@ const MORE: NavItem[] = [
   // Favorites isn't here: it's the first card on Playlists.
   byId("new"),
   byId("history"),
+  ...(__EQUALIZER__ ? [{ id: "taste", label: "Your taste", icon: FollowIcon } as const] : []),
   ...(__EQUALIZER__ ? [{ id: "equalizer", label: "Equalizer", icon: EqualizerIcon } as const] : []),
   ...(__EQUALIZER__ ? [{ id: "effects", label: "Sound effects", icon: WaveIcon } as const] : []),
   byId("settings"),

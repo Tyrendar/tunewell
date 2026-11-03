@@ -246,6 +246,7 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
             "charts" => "browse_charts",
             "podcasts" => "browse_podcasts",
             "podcast" => "browse_podcast",
+            "artists" => "browse_artists",
             _ => return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown browse kind: {kind}"))),
         };
         self.call(method, if params.is_object() { params } else { json!({}) })

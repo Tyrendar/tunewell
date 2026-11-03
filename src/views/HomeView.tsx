@@ -13,6 +13,8 @@ import type { Moment } from "../recommendations/context";
 import { trackKey } from "../recommendations/profile";
 import { recommendationsStore, useRecommendations } from "../recommendations/store";
 import type { SourceTrack } from "../sources/types";
+import { useFollowing } from "../artists/followStore";
+import { likedGenres, useLikedGenres } from "../taste/likedGenres";
 
 const SHELF_SIZE = 12;
 
@@ -29,7 +31,12 @@ export function HomeView({ onNavigate }: ViewProps) {
   useEffect(() => {
     void libraryStore.load("recently_played");
     void recommendationsStore.load();
+    if (platform.isAndroid) void likedGenres.load();
   }, []);
+  const liked = useLikedGenres();
+  const following = useFollowing();
+  // Android: until you've said what you like, Home asks (it's quicker than playing songs).
+  const askTaste = platform.isAndroid && following.loaded && liked.length === 0 && following.artists.length < 3;
 
   const recentTracks = recent.tracks.slice(0, SHELF_SIZE).map(toSourceTrack);
   const recs = r.recs;
@@ -80,6 +87,16 @@ export function HomeView({ onNavigate }: ViewProps) {
         </div>
         )}
       </PageHeader>
+
+      {askTaste && (
+        <section aria-label="Your taste" className="rounded-2xl bg-raised p-5">
+          <h2 className="font-display text-xl font-medium">Tell Tunewell what you like</h2>
+          <p className="mt-1 text-sm text-muted">Pick a few genres and artists, and recommendations start from them.</p>
+          <button type="button" onClick={() => onNavigate("taste")} className="mt-4 rounded-full bg-brass px-5 py-2 text-sm font-semibold text-brass-ink">
+            Pick genres and artists
+          </button>
+        </section>
+      )}
 
       {nothingYet && (
         <EmptyState icon={HomeIcon} title="Nothing here yet">

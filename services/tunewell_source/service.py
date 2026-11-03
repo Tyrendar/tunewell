@@ -26,7 +26,7 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
     streams = StreamService()  # one instance: prefetches and plays share downloads
     playlists = PlaylistJobs()
     metadata = Metadata()  # one instance: its MusicBrainz rate limit is shared
-    browse = Browse(lambda: source.client)
+    browse = Browse(lambda: source.client, source.find_artist)
     return {
         "ping": lambda: "pong",
         "search": source.search,
@@ -48,6 +48,7 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "browse_charts": browse.charts,
         "browse_podcasts": browse.podcasts,
         "browse_podcast": browse.podcast,
+        "browse_artists": browse.artists,
         "metadata_artist": metadata.artist,
         "metadata_track": metadata.track,
         "metadata_similar_tracks": metadata.similar_tracks,
