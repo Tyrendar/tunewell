@@ -10,7 +10,7 @@ import { favoritesStore } from "./favorites/useFavorites";
 import { initSettings } from "./settings/init";
 import { startSystemIntegration } from "./system";
 import { startLogging } from "./system/logging";
-import { NavigationContext, type BrowseRef, type ChannelRef, type CollectionRef, type NavigateTarget, type ViewId, type ViewProps } from "./navigation";
+import { NavigationContext, type BrowseRef, type MixRef, type ChannelRef, type CollectionRef, type NavigateTarget, type ViewId, type ViewProps } from "./navigation";
 import type { ArtistRef } from "./sources/types";
 import { FavoritesView } from "./views/FavoritesView";
 import { HistoryView } from "./views/HistoryView";
@@ -40,6 +40,7 @@ interface Route {
   collection?: CollectionRef;
   channel?: ChannelRef;
   browse?: BrowseRef;
+  mix?: MixRef;
 }
 
 const VIEWS: Partial<Record<ViewId, ComponentType<ViewProps>>> = {
@@ -58,6 +59,7 @@ const VIEWS: Partial<Record<ViewId, ComponentType<ViewProps>>> = {
   settings: SettingsView,
   // Android only: loaded when first opened, and left out of the Windows build.
   // Android only (built with the equalizer): the Search tab's genres, charts and podcasts.
+  ...(__EQUALIZER__ && { mix: lazy(() => import("./views/MixView").then((m) => ({ default: m.MixView }))) }),
   ...(__EQUALIZER__ && { taste: lazy(() => import("./views/TasteView").then((m) => ({ default: m.TasteView }))) }),
   ...(__EQUALIZER__ && { browse: lazy(() => import("./views/BrowseView").then((m) => ({ default: m.BrowseView }))) }),
   ...(__EQUALIZER__ && { equalizer: lazy(() => import("./views/EqualizerView").then((m) => ({ default: m.EqualizerView }))) }),
@@ -124,17 +126,19 @@ export default function App() {
             ? { view: next, channel: target }
             : target && "page" in target
               ? { view: next, browse: target }
-              : { view: next, artist: target };
+              : target && "mixId" in target
+                ? { view: next, mix: target }
+                : { view: next, artist: target };
     setRoute(nextRoute);
     pushPage({ route: nextRoute });
     mainRef.current?.scrollTo({ top: 0 });
   };
 
   /** Sub-pages highlight the section they belong to: imports under Playlists, albums/playlists under Search. */
-  const section: ViewId = view === "import" || view === "import-youtube" ? "playlists" : view === "collection" || view === "channel" || view === "browse" ? "search" : view;
+  const section: ViewId = view === "import" || view === "import-youtube" ? "playlists" : view === "collection" || view === "channel" || view === "browse" ? "search" : view === "mix" ? "home" : view;
   const page = (
     <Suspense fallback={null}>
-      <View onNavigate={navigate} playlistId={route.playlistId} artist={route.artist} collection={route.collection} channel={route.channel} browse={route.browse} />
+      <View onNavigate={navigate} playlistId={route.playlistId} artist={route.artist} collection={route.collection} channel={route.channel} browse={route.browse} mix={route.mix} />
     </Suspense>
   );
 

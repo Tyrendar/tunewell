@@ -23,7 +23,7 @@ import { buttonRow } from "../components/ui/buttonRow";
 import { noteTone } from "../components/ui/noteTone";
 
 /** How import origins are named on screen. */
-const ORIGIN_NAMES: Record<string, string> = { spotify: "Spotify", youtube: "YouTube" };
+const ORIGIN_NAMES: Record<string, string> = { spotify: "Spotify", youtube: "YouTube", tunewell: "your mixes" };
 
 interface PlaylistViewProps {
   id: number;

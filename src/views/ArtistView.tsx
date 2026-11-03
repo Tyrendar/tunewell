@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { recentlyPlayed } from "../home/recentlyPlayed";
 import { TrackList, TrackListSkeleton } from "../components/tracks/TrackList";
 import { TrackArtwork } from "../components/ui/Artwork";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -23,6 +24,10 @@ const POPULAR_SHOWN = 5;
 const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 
 /** An artist's page: popular songs, albums, singles, songs they appear on, similar artists. */
+/** Home lists the artist among what you played lately (Android). */
+const playedArtist = (page: ArtistPage) =>
+  void recentlyPlayed.played({ kind: "artist", id: page.id, title: page.name, artworkUrls: page.artworkUrl ? [page.artworkUrl] : [] });
+
 export function ArtistView({ artist, onNavigate }: ViewProps) {
   const s = useArtistState();
   const meta = useMetadata();
@@ -120,7 +125,7 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
             <button
               type="button"
               disabled={page.popular.length === 0}
-              onClick={() => queue.playAll(page.popular, { shuffle: false })}
+              onClick={() => (queue.playAll(page.popular, { shuffle: false }), playedArtist(page))}
               className="inline-flex items-center gap-2 rounded-full bg-brass px-5 py-2.5 text-sm font-semibold text-brass-ink transition-transform hover:scale-105 active:scale-95 disabled:opacity-40"
             >
               <PlayIcon size={16} /> Play
@@ -128,7 +133,7 @@ export function ArtistView({ artist, onNavigate }: ViewProps) {
             <button
               type="button"
               disabled={page.popular.length === 0}
-              onClick={() => queue.playAll(page.popular, { shuffle: true })}
+              onClick={() => (queue.playAll(page.popular, { shuffle: true }), playedArtist(page))}
               className="inline-flex items-center gap-2 rounded-full bg-raised px-5 py-2.5 text-sm font-medium hover:bg-line disabled:opacity-40"
             >
               <ShuffleIcon size={16} /> Shuffle

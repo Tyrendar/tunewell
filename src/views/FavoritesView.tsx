@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { coverOf, recentlyPlayed } from "../home/recentlyPlayed";
 import { DownloadButton, RemoveDownloadDialog } from "../components/playlists/DownloadButton";
 import { offlineKey, useOffline } from "../cache/offline";
 import { PlaylistCover } from "../components/playlists/PlaylistCover";
@@ -28,6 +29,10 @@ export function favoritesCoverUrls(tracks: { artworkUrl: string | null }[]): str
 }
 
 /** Favorites, shown and used like a playlist (newest first is its own order). */
+/** Home lists Favorites among what you played lately (Android). */
+const playedFavorites = (tracks: SourceTrack[]) =>
+  void recentlyPlayed.played({ kind: "favorites", id: "favorites", title: "Favorites", artworkUrls: coverOf(tracks) });
+
 export function FavoritesView() {
   const fav = useFavoritesState();
   const player = usePlayerState();
@@ -70,7 +75,7 @@ export function FavoritesView() {
               <button
                 type="button"
                 disabled={shownTracks.length === 0}
-                onClick={() => queue.playAll(shownTracks, { shuffle: false })}
+                onClick={() => (queue.playAll(shownTracks, { shuffle: false }), playedFavorites(allTracks))}
                 className="inline-flex items-center gap-2 rounded-full bg-brass px-5 py-2.5 text-sm font-semibold text-brass-ink
                   transition-transform hover:scale-105 active:scale-95 disabled:opacity-40 disabled:hover:scale-100"
               >
@@ -79,7 +84,7 @@ export function FavoritesView() {
               <button
                 type="button"
                 disabled={shownTracks.length === 0}
-                onClick={() => queue.playAll(shownTracks, { shuffle: true })}
+                onClick={() => (queue.playAll(shownTracks, { shuffle: true }), playedFavorites(allTracks))}
                 className="inline-flex items-center gap-2 rounded-full bg-raised px-5 py-2.5 text-sm font-medium hover:bg-line disabled:opacity-40"
               >
                 <ShuffleIcon size={16} /> Shuffle
@@ -149,7 +154,7 @@ export function FavoritesView() {
             selectedId={selectedId}
             onSelect={setSelectedId}
             // Plays from that song through the rest of the list, as shown.
-            onActivate={(_, i) => queue.playAll(shownTracks, { start: i })}
+            onActivate={(_, i) => (queue.playAll(shownTracks, { start: i }), playedFavorites(allTracks))}
             currentId={player.track?.sourceId ?? null}
             playing={player.status === "playing"}
             onTogglePlay={() => void playerActions.togglePlay()}

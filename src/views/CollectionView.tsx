@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { coverOf, recentlyPlayed } from "../home/recentlyPlayed";
 import { useEffect, useState } from "react";
 import { ArtistLinks } from "../components/artists/ArtistLinks";
 import { PlaylistCover } from "../components/playlists/PlaylistCover";
@@ -75,6 +76,13 @@ export function CollectionView({ collection, onNavigate }: ViewProps) {
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- reload only for another collection
 
   if (!collection) return null;
+
+  // Home lists it among what you played lately (Android).
+  const played = (data: Loaded) =>
+    void recentlyPlayed.played({
+      kind: "collection", id: collection.id, collection: collection.kind, title: data.title,
+      artworkUrls: data.artworkUrl ? [data.artworkUrl] : coverOf(data.tracks),
+    });
 
   const save = async (data: Loaded) => {
     if (collection.kind === "playlist") {
@@ -157,7 +165,7 @@ export function CollectionView({ collection, onNavigate }: ViewProps) {
             <button
               type="button"
               disabled={!data || data.tracks.length === 0}
-              onClick={() => data && queue.playAll(data.tracks)}
+              onClick={() => data && (queue.playAll(data.tracks), played(data))}
               className="inline-flex items-center gap-2 rounded-full bg-brass px-5 py-2.5 text-sm font-semibold text-brass-ink disabled:opacity-40"
             >
               <PlayIcon size={16} /> Play
@@ -165,7 +173,7 @@ export function CollectionView({ collection, onNavigate }: ViewProps) {
             <button
               type="button"
               disabled={!data || data.tracks.length === 0}
-              onClick={() => data && queue.playAll(data.tracks, { shuffle: true })}
+              onClick={() => data && (queue.playAll(data.tracks, { shuffle: true }), played(data))}
               className="inline-flex items-center gap-2 rounded-full bg-raised px-5 py-2.5 text-sm font-medium hover:bg-line disabled:opacity-40"
             >
               <ShuffleIcon size={16} /> Shuffle
@@ -191,7 +199,7 @@ export function CollectionView({ collection, onNavigate }: ViewProps) {
             tracks={data.tracks}
             selectedId={selected}
             onSelect={setSelected}
-            onActivate={(_, i) => queue.playAll(data.tracks, { start: i })}
+            onActivate={(_, i) => (queue.playAll(data.tracks, { start: i }), played(data))}
             currentId={player.track?.sourceId ?? null}
             playing={player.status === "playing"}
             onTogglePlay={() => void playerActions.togglePlay()}

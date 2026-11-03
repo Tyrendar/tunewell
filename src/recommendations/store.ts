@@ -60,6 +60,11 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
     listeners.forEach((l) => l());
   };
 
+  async function makeProfile(): Promise<TasteProfile> {
+    const [signals, followed] = await Promise.all([deps.signals(), deps.followed?.().catch(() => []) ?? []]);
+    return buildProfile(signals, { followed });
+  }
+
   async function refresh() {
     if (state.updating) {
       again = true;
@@ -67,8 +72,7 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
     }
     set({ updating: true, error: null });
     try {
-      const [signals, followed] = await Promise.all([deps.signals(), deps.followed?.().catch(() => []) ?? []]);
-      const profile = buildProfile(signals, { followed });
+      const profile = await makeProfile();
       // Without music info (not looked up yet, or unavailable), recommendations are made as before.
       const music = (await deps.music?.(profile).catch(() => null)) ?? undefined;
       const learned = (await deps.learned?.(profile).catch(() => null)) ?? undefined;
@@ -127,6 +131,10 @@ export function createRecommendationsStore(deps: RecommendationsDeps) {
       if (madeForAnotherMoment(state.recs, momentOf(now()))) await refresh();
     },
     refresh,
+    /** Your taste profile as it is now (what recommendations are made from). */
+    profile: makeProfile,
+    /** Music info for a profile (Android; null without it). */
+    music: (profile: TasteProfile) => deps.music?.(profile).catch(() => null) ?? Promise.resolve(null),
     /** The taste profile changed (something was left out of it): a new set, whatever the saved one's age. */
     async changed() {
       if (!loaded) await load();

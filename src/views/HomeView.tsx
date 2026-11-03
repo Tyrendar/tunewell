@@ -15,10 +15,19 @@ import { recommendationsStore, useRecommendations } from "../recommendations/sto
 import type { SourceTrack } from "../sources/types";
 import { useFollowing } from "../artists/followStore";
 import { likedGenres, useLikedGenres } from "../taste/likedGenres";
+import { RecentGrid } from "../components/home/RecentGrid";
+import { MadeForYou } from "../components/mixes/MadeForYou";
+import { mixesStore } from "../mixes/store";
 
 const SHELF_SIZE = 12;
 
 /** The time-of-day shelf's title: "Your evening", "Weekend morning", "Late night". */
+/** Android's Home greets you, as Spotify's does: "Good evening". */
+export function greeting(at: number): string {
+  const h = new Date(at).getHours();
+  return h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 18 ? "Good afternoon" : "Good evening";
+}
+
 function momentTitle(m: Moment): string {
   if (m.part === "night") return m.weekend ? "Weekend night" : "Late night";
   return m.weekend ? `Weekend ${m.part}` : `Your ${m.part}`;
@@ -37,6 +46,11 @@ export function HomeView({ onNavigate }: ViewProps) {
   const following = useFollowing();
   // Android: until you've said what you like, Home asks (it's quicker than playing songs).
   const askTaste = platform.isAndroid && following.loaded && liked.length === 0 && following.artists.length < 3;
+  // Android: the mixes made for you are made again when due, from the latest recommendations.
+  const recsMadeAt = r.recs?.generatedAt;
+  useEffect(() => {
+    if (platform.isAndroid && recsMadeAt) void mixesStore.update();
+  }, [recsMadeAt]);
 
   const recentTracks = recent.tracks.slice(0, SHELF_SIZE).map(toSourceTrack);
   const recs = r.recs;
@@ -64,7 +78,7 @@ export function HomeView({ onNavigate }: ViewProps) {
 
   return (
     <div className="space-y-10 pb-8">
-      <PageHeader title="Home">
+      <PageHeader title={platform.isAndroid ? greeting(Date.now()) : "Home"}>
         {!quiet && (
         <div className="flex items-center gap-3 text-xs text-muted" aria-live="polite">
           {r.updating ? (
@@ -103,6 +117,9 @@ export function HomeView({ onNavigate }: ViewProps) {
           Search for a song and play it. What you listen to shapes what appears here.
         </EmptyState>
       )}
+
+      {platform.isAndroid && <RecentGrid />}
+      {platform.isAndroid && <MadeForYou />}
 
       <TrackShelf
         title="Recently played"

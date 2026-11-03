@@ -1002,9 +1002,10 @@ pub fn system_now_playing(app: AppHandle, text: Option<String>) {
 #[cfg(not(target_os = "android"))]
 const STATE_KEYS: &[&str] = &["playback", "recommendations", "following"];
 /// Android also keeps its equalizer, sound effects, shuffle and music-info (Last.fm key) settings,
-/// what it learned from how recommendations went, and the genres you like.
+/// what it learned from how recommendations went, the genres you like, the mixes made for you
+/// and what you played lately.
 #[cfg(target_os = "android")]
-const STATE_KEYS: &[&str] = &["playback", "recommendations", "following", "eq", "sound", "shuffle", "metadata", "learning", "crowd", "liked_genres"];
+const STATE_KEYS: &[&str] = &["playback", "recommendations", "following", "eq", "sound", "shuffle", "metadata", "learning", "crowd", "liked_genres", "mixes", "recent_played"];
 
 #[tauri::command]
 pub async fn state_get(app: AppHandle, key: String) -> Result<Option<serde_json::Value>, CommandError> {

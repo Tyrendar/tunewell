@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { recentlyPlayed } from "../home/recentlyPlayed";
 import { followStore, useFollowing } from "../artists/followStore";
 import { channelApi } from "../artists/channelApi";
 import { TrackArtwork } from "../components/ui/Artwork";
@@ -138,6 +139,9 @@ export function ChannelView({ channel }: ViewProps) {
   }
 
   const page = state.page;
+  // Home lists the channel among what you played lately (Android).
+  const played = () =>
+    void recentlyPlayed.played({ kind: "channel", id: channel.channelId, title: page?.name ?? channel.name, artworkUrls: page?.artworkUrl ? [page.artworkUrl] : [] });
   const uploads = listing?.uploads ?? [];
   const sortName = SORTS.find(([s]) => s === sort)![1];
   return (
@@ -166,7 +170,7 @@ export function ChannelView({ channel }: ViewProps) {
             <button
               type="button"
               disabled={uploads.length === 0}
-              onClick={() => queue.playAll(uploads, { shuffle: false })}
+              onClick={() => (queue.playAll(uploads, { shuffle: false }), played())}
               className="inline-flex items-center gap-2 rounded-full bg-brass px-5 py-2.5 text-sm font-semibold text-brass-ink transition-transform hover:scale-105 active:scale-95 disabled:opacity-40"
             >
               <PlayIcon size={16} /> {sort === "newest" ? "Play latest" : "Play"}
@@ -208,7 +212,7 @@ export function ChannelView({ channel }: ViewProps) {
             tracks={uploads}
             selectedId={selected}
             onSelect={setSelected}
-            onActivate={(_, i) => queue.playAll(uploads, { start: i })}
+            onActivate={(_, i) => (queue.playAll(uploads, { start: i }), played())}
             currentId={player.track?.sourceId ?? null}
             playing={player.status === "playing"}
             onTogglePlay={() => void playerActions.togglePlay()}

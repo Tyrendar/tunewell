@@ -17,7 +17,7 @@ import {
  * a desktop app has no address bar, so URL routing adds a dependency
  * without adding capability at this stage.
  */
-export type ViewId = "home" | "search" | "library" | "favorites" | "playlists" | "history" | "settings" | "import" | "import-youtube" | "artist" | "new" | "collection" | "channel" | "equalizer" | "effects" | "browse" | "taste";
+export type ViewId = "home" | "search" | "library" | "favorites" | "playlists" | "history" | "settings" | "import" | "import-youtube" | "artist" | "new" | "collection" | "channel" | "equalizer" | "effects" | "browse" | "taste" | "mix";
 
 /** A public playlist or an album on the music source, browsed without importing. */
 export interface CollectionRef {
@@ -40,8 +40,13 @@ export interface BrowseRef {
   title: string;
 }
 
-/** Where to go within a view: a playlist (by id), an artist, a source playlist/album, a channel, or a browse page. */
-export type NavigateTarget = number | ArtistRef | CollectionRef | ChannelRef | BrowseRef;
+/** A playlist made for you (Android): Daily Mix, Discover Weekly... */
+export interface MixRef {
+  mixId: string;
+}
+
+/** Where to go within a view: a playlist (by id), an artist, a source playlist/album, a channel, a browse page or a mix. */
+export type NavigateTarget = number | ArtistRef | CollectionRef | ChannelRef | BrowseRef | MixRef;
 
 /** Props every view receives. */
 export interface ViewProps {
@@ -57,6 +62,8 @@ export interface ViewProps {
   channel?: ChannelRef;
   /** Set on a browse page. */
   browse?: BrowseRef;
+  /** Set on a mix's page. */
+  mix?: MixRef;
 }
 
 /** Navigation for components deep in the page (artist names in lists, the player bar...). */
