@@ -71,6 +71,18 @@ describe("make a playlist", () => {
     expect(imported[0].entries).toHaveLength(25);
   });
 
+  it("only these artists: no other artists' songs, and the length says when they have fewer", async () => {
+    render(<MakerView artist={{ name: "Portishead", id: "UCp" }} onNavigate={vi.fn()} />);
+    fireEvent.click(screen.getByRole("switch", { name: "Only these artists" }));
+    expect(screen.queryByRole("radiogroup", { name: "Mix" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Make playlist" }));
+    const list = await screen.findByRole("listbox", { name: "Portishead Mix" });
+    const rows = [...list.querySelectorAll("[role=option]")];
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r.textContent!.includes("Portishead"))).toBe(true);
+    expect(screen.getByText(/all that were found by this artist/)).toBeTruthy();
+  });
+
   it("an artist can be taken off again; nothing to make without one", () => {
     render(<MakerView artist={{ name: "Portishead", id: "UCp" }} onNavigate={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Remove Portishead" }));

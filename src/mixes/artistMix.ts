@@ -41,13 +41,16 @@ function roundRobin<T>(lists: T[][], n: number): T[] {
  * The playlist: the picked artists' songs (each in turn, best known first) as `balance` says,
  * the rest by similar artists (a few each, none of the picked ones'), mixed so no artist's
  * songs come together. Songs you don't want (`unwanted`) are left out. `seed` varies it.
+ * `only`: nothing but the picked artists' songs (as many as they have, up to `length`).
  */
-export function artistMix(picked: PickedArtist[], length: number, balance: MixBalance, unwanted: (t: SourceTrack) => boolean, seed: number): SourceTrack[] {
+export function artistMix(
+  picked: PickedArtist[], length: number, balance: MixBalance, unwanted: (t: SourceTrack) => boolean, seed: number, only = false,
+): SourceTrack[] {
   const pickedKeys = new Set(picked.map((p) => artistKey(p.name)));
   const ownWanted = Math.round(length * BALANCE_SHARE[balance]);
   // A little variety each time: their best known first, but not always in the same order.
   const own = unique(roundRobin(picked.map((p) => seededShuffle(unique(p.songs).slice(0, 12), seed).concat(unique(p.songs).slice(12)).filter((t) => !unwanted(t))), length));
-  const similar = perArtist(
+  const similar = only ? [] : perArtist(
     unique(roundRobin(picked.map((p) => seededShuffle(p.like, seed + 1)), length * 4)).filter((t) => !pickedKeys.has(mainArtist(t)) && !unwanted(t)),
     PER_SIMILAR_ARTIST,
   );

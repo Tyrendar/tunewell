@@ -45,6 +45,14 @@ describe("a playlist from artists you pick", () => {
     expect(artistMix([portishead], 25, "balanced", () => false, 5).map((t) => t.sourceId)).not.toEqual(artistMix([portishead], 25, "balanced", () => false, 6).map((t) => t.sourceId));
   });
 
+  it("only the picked artists' songs when asked: none by similar artists, as many as they have", () => {
+    const mix = artistMix([portishead, massive], 50, "discover", () => false, 7, true);
+    expect(mix).toHaveLength(50);
+    expect(mix.every((t) => t.artist === "Portishead" || t.artist === "Massive Attack")).toBe(true);
+    const short = artistMix([{ ...portishead, songs: songs("Portishead", 12) }], 25, "balanced", () => false, 8, true);
+    expect(short).toHaveLength(12);
+  });
+
   it("is named after the artists", () => {
     expect(mixName(["Portishead"])).toBe("Portishead Mix");
     expect(mixName(["Portishead", "Tricky"])).toBe("Portishead & Tricky Mix");

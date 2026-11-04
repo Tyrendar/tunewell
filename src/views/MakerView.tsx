@@ -7,6 +7,7 @@ import { TrackArtwork } from "../components/ui/Artwork";
 import { buttonRow } from "../components/ui/buttonRow";
 import { CloseIcon, PlayIcon, PlusIcon, RetryIcon, SearchIcon, ShuffleIcon } from "../components/ui/icons";
 import { PageHeader } from "../components/ui/PageHeader";
+import { Switch } from "../components/settings/controls";
 import { importApi } from "../import/importApi";
 import { errorMessage } from "../lib/errors";
 import { toast } from "../lib/toasts";
@@ -49,8 +50,10 @@ export function MakerView({ artist, onNavigate }: ViewProps) {
   const [yours, setYours] = useState<ArtistSummary[]>([]);
   const [length, setLength] = useState<(typeof LENGTHS)[number]>(50);
   const [balance, setBalance] = useState<MixBalance>("balanced");
+  /** Nothing but the picked artists' songs. */
+  const [onlyThem, setOnlyThem] = useState(false);
   const [making, setMaking] = useState(false);
-  const [result, setResult] = useState<{ name: string; tracks: SourceTrack[] } | null>(null);
+  const [result, setResult] = useState<{ name: string; tracks: SourceTrack[]; asked: number } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   /** What was found for each artist, kept for "Make again". */
@@ -121,18 +124,19 @@ export function MakerView({ artist, onNavigate }: ViewProps) {
     try {
       const lists = await Promise.all(
         picked.map((a) => {
-          let p = gathered.current.get(a.id);
-          if (!p) gathered.current.set(a.id, (p = gatherArtist({ name: a.name, id: a.id })));
+          const key = `${a.id}:${onlyThem}`;
+          let p = gathered.current.get(key);
+          if (!p) gathered.current.set(key, (p = gatherArtist({ name: a.name, id: a.id }, undefined, onlyThem)));
           return p.catch((e) => {
-            gathered.current.delete(a.id); // tried again next time
+            gathered.current.delete(key); // tried again next time
             throw e;
           });
         }),
       );
       const keys = new Set(picked.map((a) => artistKey(a.name)));
-      const tracks = artistMix(lists, length, balance, unwantedBy(profile.current, keys), Date.now() % 100_000);
+      const tracks = artistMix(lists, length, balance, unwantedBy(profile.current, keys), Date.now() % 100_000, onlyThem);
       if (tracks.length === 0) throw new Error("no songs found for these artists");
-      setResult({ name: mixName(lists.map((l) => l.name)), tracks });
+      setResult({ name: mixName(lists.map((l) => l.name)), tracks, asked: length });
       setSelected(null);
     } catch (e) {
       toast.show(`Couldn't make the playlist: ${errorMessage(e)}`);
@@ -170,7 +174,7 @@ export function MakerView({ artist, onNavigate }: ViewProps) {
   return (
     <div className="space-y-8 pb-8">
       <PageHeader title="Make a playlist" />
-      <p className="-mt-4 text-sm text-muted">Pick up to {MAX_PICKED} artists. Tunewell makes a playlist of their songs and songs by artists like them.</p>
+      <p className="-mt-4 text-sm text-muted">Pick up to {MAX_PICKED} artists. Tunewell makes a playlist of their songs{onlyThem ? "." : " and songs by artists like them."}</p>
 
       <section aria-labelledby="maker-artists" className="space-y-4">
         <h2 id="maker-artists" className="font-display text-xl font-medium">Artists</h2>
@@ -226,7 +230,16 @@ export function MakerView({ artist, onNavigate }: ViewProps) {
 
       <section aria-label="Options" className="space-y-4">
         <Choice label="Length" value={length} options={LENGTHS.map((n) => [n, `${n} songs`] as const)} onChange={setLength} />
-        <Choice label="Mix" value={balance} options={(Object.keys(BALANCE_LABELS) as MixBalance[]).map((b) => [b, BALANCE_LABELS[b]] as const)} onChange={setBalance} />
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-line px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Only these artists</p>
+            <p className="text-xs text-muted">No songs by other artists.</p>
+          </div>
+          <Switch label="Only these artists" checked={onlyThem} onChange={setOnlyThem} />
+        </div>
+        {!onlyThem && (
+          <Choice label="Mix" value={balance} options={(Object.keys(BALANCE_LABELS) as MixBalance[]).map((b) => [b, BALANCE_LABELS[b]] as const)} onChange={setBalance} />
+        )}
         <button
           type="button"
           disabled={picked.length === 0 || making}
@@ -247,7 +260,10 @@ export function MakerView({ artist, onNavigate }: ViewProps) {
               className="mt-1 block w-full max-w-xl rounded-lg border border-line bg-raised px-3 py-2 font-display text-xl font-semibold focus:border-brass focus:outline-none"
             />
           </label>
-          <p className="text-sm text-muted">{result.tracks.length} songs</p>
+          <p className="text-sm text-muted">
+            {result.tracks.length} songs
+            {result.tracks.length < result.asked && ` (all that were found by ${picked.length === 1 ? "this artist" : "these artists"})`}
+          </p>
           <div className={`${buttonRow} items-center gap-3`}>
             <button type="button" onClick={() => queue.playAll(result.tracks, { shuffle: false })}
               className="inline-flex items-center gap-2 rounded-full bg-brass px-5 py-2.5 text-sm font-semibold text-brass-ink">
