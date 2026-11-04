@@ -161,7 +161,9 @@ function Lines({ lyrics, translated, size }: { lyrics: Lyrics; translated: strin
       aria-label={lyrics.kind === "lyrics" ? "Lyrics" : "Subtitles"}
       onWheel={noteScroll}
       onTouchMove={noteScroll}
-      className={`min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pb-[40%] font-display ${text}`}
+      // Room after the last line so it can scroll to the middle. In the phone player as a spacer:
+      // padding can't shrink, so on a short screen it kept lines showing past the list's end.
+      className={`min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain font-display ${size === "large" ? "" : "pb-[40%]"} ${text}`}
     >
       {lyrics.lines.map((line, i) => {
         const past = i < current;
@@ -199,6 +201,8 @@ function Lines({ lyrics, translated, size }: { lyrics: Lyrics; translated: strin
           </li>
         );
       })}
+      {/* The phone player is a size container: 40% of its height, as the padding was of the width. */}
+      {size === "large" && <li aria-hidden="true" className="h-[40cqh]" />}
     </ol>
   );
 }

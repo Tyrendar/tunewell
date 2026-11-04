@@ -287,33 +287,40 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
         </button>
       </div>
 
-      <div className={`flex min-h-0 flex-1 flex-col items-center gap-4 py-6 ${lyricsOn && s.track ? "" : "justify-center"}`}>
+      {/* Sized to the space between the top bar and the title (a size container: the artwork and video
+          fit its height, cqh). Narrow or short screens (Galaxy S24/S25: 384x832) clip, never spill over the
+          title; it reaches the screen's sides, and shadows are small enough for its padding, so none is cut off. */}
+      <div className={`flex min-h-0 flex-1 flex-col items-center -mx-6 gap-4 overflow-hidden px-6 py-6 [container-type:size] ${lyricsOn && s.track ? "" : "justify-center"}`}>
         {s.track && videoOn && (
-          <VideoView track={s.track} className="aspect-video w-full shrink-0 rounded-xl shadow-2xl shadow-black/50" />
+          <VideoView
+            track={s.track}
+            className={`aspect-video w-full shrink-0 rounded-xl shadow-lg shadow-black/40 ${lyricsOn ? "max-h-[40cqh]" : "max-h-[calc(100cqh-3.5rem)]"}`}
+          />
         )}
         {s.track && lyricsOn ? (
-          <LyricsView track={s.track} size="large" className="w-full flex-1" />
+          <LyricsView track={s.track} size="large" className="w-full flex-1 overflow-hidden" />
         ) : s.track && videoOn ? null : s.track ? (
-          <TrackArtwork track={s.track} size="large" className="aspect-square max-h-full w-full max-w-sm rounded-xl shadow-2xl shadow-black/50" />
+          <TrackArtwork track={s.track} size="large" className="aspect-square w-[min(100%,calc(100cqh-3.5rem))] max-w-sm shrink-0 rounded-xl shadow-lg shadow-black/40" />
         ) : (
-          <div className="aspect-square w-full max-w-sm rounded-xl border border-dashed border-line" />
+          <div className="aspect-square w-[min(100%,calc(100cqh-3.5rem))] max-w-sm shrink-0 rounded-xl border border-dashed border-line" />
         )}
         {s.track && (
-          <div className="flex shrink-0 flex-wrap justify-center gap-2">
+          // One row on every phone (short labels; each lit while on): a second row pushed the title down.
+          <div className="flex shrink-0 justify-center gap-2">
             <button
               type="button"
               aria-pressed={videoOn}
               onClick={videoMode.toggle}
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium
                 ${videoOn ? "bg-brass text-brass-ink" : "bg-raised text-text"}`}
             >
-              <VideoIcon size={18} /> {videoOn ? "Audio only" : "Show video"}
+              <VideoIcon size={18} /> Video
             </button>
             <button
               type="button"
               aria-pressed={lyricsOn}
               onClick={lyricsMode.toggle}
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium
                 ${lyricsOn ? "bg-brass text-brass-ink" : "bg-raised text-text"}`}
             >
               <LyricsIcon size={18} /> Lyrics
@@ -326,7 +333,7 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
                   onClose();
                   navigate("effects");
                 }}
-                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium
                   ${sound ? "bg-brass text-brass-ink" : "bg-raised text-text"}`}
               >
                 <WaveIcon size={18} /> Effects
