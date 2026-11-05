@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from . import sponsorblock, updates
+from . import sponsorblock, spotify, updates
 from .lyrics import Lyrics
 from .metadata import Metadata
 from .stream import StreamService
@@ -49,6 +49,7 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "browse_podcasts": browse.podcasts,
         "browse_podcast": browse.podcast,
         "browse_artists": browse.artists,
+        "spotify_read": lambda link: spotify.read(link),
         "metadata_artist": metadata.artist,
         "metadata_track": metadata.track,
         "metadata_similar_tracks": metadata.similar_tracks,

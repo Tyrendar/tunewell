@@ -18,4 +18,6 @@ export interface ImportedPlaylist {
   tracks: ImportedTrack[];
   /** Rows that couldn't be imported, with why (shown to the user). */
   skipped: { row: number; title: string; reason: string }[];
+  /** Only the first songs could be read (a link to Spotify's public page: its first 100). */
+  truncated?: boolean;
 }

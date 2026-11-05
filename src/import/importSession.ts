@@ -26,13 +26,17 @@ export interface ImportRow {
 }
 
 export interface ImportState {
-  phase: "idle" | "matching" | "review" | "saving" | "done";
+  phase: "idle" | "reading" | "matching" | "review" | "saving" | "done";
   playlist: ImportedPlaylist | null;
   rows: ImportRow[];
   /** Songs looked at so far while matching. */
   done: number;
   /** A problem with the file or the import as a whole. */
   error: string | null;
+  /** Reading a link failed (the error goes with the link box, not the file's). */
+  linkFailed?: boolean;
+  /** The link being (or last) read, kept in its box after a failure. */
+  link?: string;
   previous: PreviousImport | null;
   /** Update the earlier import of this playlist, or make a new one. */
   mode: "update" | "new";
@@ -108,6 +112,45 @@ export function createImportSession(api: ImportApi, retryDelayMs = 2000) {
     if (mine === run) set({ phase: "review" });
   }
 
+  /** Reads the playlist (`read`), then matches its songs; for a `link`, "reading" shows meanwhile (it takes a moment). */
+  async function startWith(read: () => Promise<ImportedPlaylist>, link?: string) {
+    const mine = ++run;
+    const reading = link !== undefined;
+    if (reading) set({ ...INITIAL, phase: "reading", link });
+    let playlist: ImportedPlaylist;
+    try {
+      playlist = await read();
+    } catch (e) {
+      if (mine === run) set({ ...INITIAL, error: errorMessage(e), linkFailed: reading, link });
+      return;
+    }
+    if (mine !== run) return;
+    let previous: PreviousImport | null = null;
+    try {
+      previous = await api.previousImport(playlist.source, playlist.originId);
+    } catch {
+      // Not knowing about an earlier import only means it won't be offered for updating.
+    }
+    if (mine !== run) return;
+    const reuse = new Map((previous?.matches ?? []).map((m) => [m.originId, toSourceTrack(m.track)]));
+    const rows: ImportRow[] = playlist.tracks.map((song) => {
+      const earlier = song.originId ? reuse.get(song.originId) : undefined;
+      return earlier
+        ? { song, status: "matched", candidates: [{ track: earlier, score: 1 }], chosen: earlier, decided: false, reused: true, error: null }
+        : { song, status: "pending", candidates: [], chosen: null, decided: false, reused: false, error: null };
+    });
+    set({
+      ...INITIAL,
+      phase: "matching",
+      playlist,
+      rows,
+      previous,
+      mode: previous ? "update" : "new",
+      name: previous ? previous.name : playlist.name,
+    });
+  await match(mine);
+}
+
   return {
     getState: () => state,
     subscribe(listener: () => void) {
@@ -119,38 +162,13 @@ export function createImportSession(api: ImportApi, retryDelayMs = 2000) {
 
     /** Reads an exported playlist file and starts matching its songs. */
     async start(text: string, fileName: string) {
-      const mine = ++run;
-      let playlist: ImportedPlaylist;
-      try {
-        playlist = readSpotifyExport(text, fileName);
-      } catch (e) {
-        set({ ...INITIAL, error: errorMessage(e) });
-        return;
-      }
-      let previous: PreviousImport | null = null;
-      try {
-        previous = await api.previousImport(playlist.source, playlist.originId);
-      } catch {
-        // Not knowing about an earlier import only means it won't be offered for updating.
-      }
-      if (mine !== run) return;
-      const reuse = new Map((previous?.matches ?? []).map((m) => [m.originId, toSourceTrack(m.track)]));
-      const rows: ImportRow[] = playlist.tracks.map((song) => {
-        const earlier = song.originId ? reuse.get(song.originId) : undefined;
-        return earlier
-          ? { song, status: "matched", candidates: [{ track: earlier, score: 1 }], chosen: earlier, decided: false, reused: true, error: null }
-          : { song, status: "pending", candidates: [], chosen: null, decided: false, reused: false, error: null };
-      });
-      set({
-        ...INITIAL,
-        phase: "matching",
-        playlist,
-        rows,
-        previous,
-        mode: previous ? "update" : "new",
-        name: previous ? previous.name : playlist.name,
-      });
-      await match(mine);
+      return startWith(() => Promise.resolve(readSpotifyExport(text, fileName)));
+    },
+
+    /** Reads a playlist by link (Android: a Spotify link) and starts matching its songs. */
+    async startFromLink(link: string) {
+      if (!api.readLink) return;
+      return startWith(() => api.readLink!(link), link);
     },
 
     /** Picks a candidate for a song (or null to skip it). */

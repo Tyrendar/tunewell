@@ -12,6 +12,9 @@ import type { ViewProps } from "../navigation";
 import { playlistsStore } from "../playlists/usePlaylists";
 import { importSession, summarize, useImportState, type ImportRow } from "../import/importSession";
 import { searchQuery } from "../import/matcher";
+import { SPOTIFY_LINK_LIMIT } from "../import/importApi";
+import { noteTone } from "../components/ui/noteTone";
+import { platform } from "../platform";
 import type { SourceTrack } from "../sources";
 
 const PRIMARY = "rounded-full bg-brass px-5 py-2.5 text-sm font-semibold text-brass-ink disabled:opacity-50";
@@ -56,8 +59,21 @@ export function ImportSpotifyView({ onNavigate }: ViewProps) {
       </button>
       <PageHeader title="Import from Spotify" />
 
+      {s.phase === "idle" && platform.isAndroid && <FromLink />}
+
+      {s.phase === "reading" && (
+        <div className="max-w-xl space-y-4" aria-live="polite">
+          <p className="text-sm">Reading the playlist from Spotify…</p>
+          <div aria-hidden="true" className="progress-indeterminate h-2 overflow-hidden rounded-full bg-raised" />
+          <button type="button" className={SECONDARY} onClick={() => importSession.cancel()}>
+            Cancel
+          </button>
+        </div>
+      )}
+
       {s.phase === "idle" && (
         <div className="max-w-xl space-y-5">
+          {platform.isAndroid && <h2 className="pt-4 font-display text-xl font-medium">Or from an exported file</h2>}
           <ol className="list-decimal space-y-2 rounded-xl border border-line p-5 pl-9 text-sm text-muted">
             <li>
               Export the playlist from Spotify as a CSV file, for example with <span className="text-text">Exportify</span>{" "}
@@ -70,7 +86,7 @@ export function ImportSpotifyView({ onNavigate }: ViewProps) {
           <button type="button" className={`${PRIMARY} inline-flex items-center gap-2`} onClick={() => file.current?.click()}>
             <DownloadIcon size={16} /> Choose CSV file…
           </button>
-          {(readError ?? s.error) && (
+          {(readError ?? (s.linkFailed ? null : s.error)) && (
             <p role="alert" className="rounded-lg border border-line px-4 py-3 text-sm text-danger">
               {readError ?? s.error}
             </p>
@@ -132,6 +148,12 @@ function Review() {
           </div>
         ))}
       </dl>
+      {s.playlist!.truncated && (
+        <p className={`text-sm ${noteTone}`}>
+          Spotify's public page lists only the first {SPOTIFY_LINK_LIMIT} songs of a playlist. For all of them, export it as a CSV
+          file (Exportify) and import that instead.
+        </p>
+      )}
       {s.playlist!.skipped.length > 0 && (
         <p className="text-xs text-muted">
           {s.playlist!.skipped.length} {s.playlist!.skipped.length === 1 ? "row" : "rows"} in the file weren't songs and were left out:{" "}
@@ -183,7 +205,8 @@ function Review() {
           Couldn't import: {s.error}
         </p>
       )}
-      <div className="fixed bottom-24 left-0 right-0 flex justify-center gap-3">
+      {/* Phones: kept just above the mini player and tabs (fixed, it went behind them). */}
+      <div className={`flex justify-center gap-3 ${platform.isTouch ? "sticky bottom-0 py-3" : "fixed bottom-24 left-0 right-0"}`}>
         <button type="button" className={`${PRIMARY} shadow-xl shadow-black/40`} disabled={s.phase === "saving" || counts.importing === 0} onClick={() => void importSession.confirm()}>
           {s.phase === "saving" ? "Importing…" : `Import ${counts.importing} ${counts.importing === 1 ? "song" : "songs"}`}
         </button>
@@ -313,5 +336,44 @@ function MatchedRow({ row, index }: { row: ImportRow; index: number }) {
         </button>
       </div>
     </li>
+  );
+}
+
+/** Android: import by pasting a playlist's (or album's) Spotify link; no account or export needed. */
+function FromLink() {
+  const s = useImportState();
+  const [link, setLink] = useState(s.link ?? "");
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (link.trim()) void importSession.startFromLink(link.trim());
+  };
+  return (
+    <form onSubmit={submit} className="max-w-xl space-y-3">
+      <h2 className="font-display text-xl font-medium">From a link</h2>
+      <p className="text-sm text-muted">
+        Paste a public Spotify playlist or album link (Share › Copy link). Tunewell reads its songs from Spotify's public page, finds
+        each on YouTube Music, and asks you about any it isn't sure of. Up to {SPOTIFY_LINK_LIMIT} songs.
+      </p>
+      <label className="block">
+        <span className="sr-only">Spotify playlist link</span>
+        <input
+          type="url"
+          inputMode="url"
+          value={link}
+          spellCheck={false}
+          placeholder="https://open.spotify.com/playlist/…"
+          onChange={(e) => setLink(e.target.value)}
+          className="w-full rounded-full border border-line bg-raised px-4 py-3 text-sm placeholder:text-muted focus:border-brass focus:outline-none"
+        />
+      </label>
+      <button type="submit" disabled={!link.trim()} className={PRIMARY}>
+        Import
+      </button>
+      {s.error && s.linkFailed && (
+        <p role="alert" className="rounded-lg border border-line px-4 py-3 text-sm text-danger">
+          Couldn't read that playlist: {s.error}
+        </p>
+      )}
+    </form>
   );
 }

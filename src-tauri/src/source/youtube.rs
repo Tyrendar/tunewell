@@ -16,6 +16,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 /// Opening a stream resolves it with YouTube (typically 2-5 s, including the
 /// server reachability check); the download itself continues in the background.
 const STREAM_TIMEOUT: Duration = Duration::from_secs(30);
+/// Reading a playlist from another service by link (to import it).
+const LINK_TIMEOUT: Duration = Duration::from_secs(60);
 /// A lookup: several MusicBrainz requests a second apart (and a pause when it's busy), and Last.fm's.
 const METADATA_TIMEOUT: Duration = Duration::from_secs(60);
 /// Android fetches this many seconds of the next song ahead of time (the rest when it plays).
@@ -247,9 +249,14 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
             "podcasts" => "browse_podcasts",
             "podcast" => "browse_podcast",
             "artists" => "browse_artists",
+            "spotify" => "spotify_read",
             _ => return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown browse kind: {kind}"))),
         };
-        self.call(method, if params.is_object() { params } else { json!({}) })
+        let params = if params.is_object() { params } else { json!({}) };
+        // Reading a Spotify playlist waits behind whatever the service is doing (at startup:
+        // recommendations): the longer timeout, as it's something the person is waiting for.
+        let timeout = if kind == "spotify" { LINK_TIMEOUT } else { REQUEST_TIMEOUT };
+        call(&self.service, method, params, timeout)
     }
 
     fn metadata(&self, kind: &str, params: Value) -> Result<Value, SourceError> {

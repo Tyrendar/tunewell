@@ -144,3 +144,32 @@ describe("import session", () => {
     expect(s.getState()).toMatchObject({ phase: "review", error: "database is locked" });
   });
 });
+
+describe("importing by link (Android: a Spotify link)", () => {
+  const read = {
+    source: "spotify", originId: "4rnleEAOdmFAbRcNCgZMpY", name: "Road trip", skipped: [], truncated: true,
+    tracks: [{ originId: "aaaaaaaaaaaaaaaaaaaaaa", title: "Karma Police", artists: ["Radiohead"], album: null, durationMs: 263000 }],
+  };
+
+  it("reads the playlist, then matches its songs as a file's are", async () => {
+    const { api, searched } = fakeApi();
+    const links: string[] = [];
+    const session = createImportSession({ ...api, readLink: async (link) => (links.push(link), read) }, 0);
+    await session.startFromLink("https://open.spotify.com/playlist/4rnleEAOdmFAbRcNCgZMpY");
+    expect(links).toEqual(["https://open.spotify.com/playlist/4rnleEAOdmFAbRcNCgZMpY"]);
+    expect(searched).toEqual(["karma police radiohead"]);
+    const s = session.getState();
+    expect(s.phase).toBe("review");
+    expect(s.name).toBe("Road trip");
+    expect(s.playlist!.truncated).toBe(true);
+  });
+
+  it("a link that can't be read says why, with the link (not the file)", async () => {
+    const { api } = fakeApi();
+    const session = createImportSession({ ...api, readLink: async () => { throw new Error("Spotify didn't find that playlist (is it public?)"); } }, 0);
+    await session.startFromLink("https://open.spotify.com/playlist/nope");
+    expect(session.getState()).toMatchObject({
+      phase: "idle", error: "Spotify didn't find that playlist (is it public?)", linkFailed: true, link: "https://open.spotify.com/playlist/nope",
+    });
+  });
+});

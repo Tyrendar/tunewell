@@ -6,6 +6,7 @@ import { PageHeader } from "../components/ui/PageHeader";
 import { formatDurationMs } from "../lib/format";
 import { toast } from "../lib/toasts";
 import type { ViewProps } from "../navigation";
+import { platform } from "../platform";
 import { playlistsStore } from "../playlists/usePlaylists";
 import { repeatCount, songsToImport, useYouTubeImportState, youtubeImportSession } from "../import/youtubeImportSession";
 
@@ -189,7 +190,8 @@ function Review() {
           Couldn't import: {s.error}
         </p>
       )}
-      <div className="fixed bottom-24 left-0 right-0 flex justify-center gap-3">
+      {/* Phones: kept just above the mini player and tabs (fixed, it went behind them). */}
+      <div className={`flex justify-center gap-3 ${platform.isTouch ? "sticky bottom-0 py-3" : "fixed bottom-24 left-0 right-0"}`}>
         <button type="button" className={`${PRIMARY} shadow-xl shadow-black/40`} disabled={s.phase === "saving" || songs.length === 0} onClick={() => void youtubeImportSession.confirm()}>
           {s.phase === "saving" ? "Importing…" : `Import ${songs.length} ${songs.length === 1 ? "song" : "songs"}`}
         </button>
