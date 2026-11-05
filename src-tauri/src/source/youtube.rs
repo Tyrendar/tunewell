@@ -250,6 +250,8 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
             "podcast" => "browse_podcast",
             "artists" => "browse_artists",
             "spotify" => "spotify_read",
+            // A song's loudness (volume levelling): one quick request, not behind music info's rate limits.
+            "loudness" => "song_loudness",
             _ => return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown browse kind: {kind}"))),
         };
         let params = if params.is_object() { params } else { json!({}) };

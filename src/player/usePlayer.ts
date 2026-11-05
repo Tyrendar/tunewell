@@ -16,7 +16,15 @@ function createMedia(): MediaElement {
   audio.preload = "auto";
   return audio;
 }
-export const player = new AudioPlayer(createMedia(), tauriResolver);
+const media = createMedia();
+export const player = new AudioPlayer(media, tauriResolver);
+
+/** Android: the native player's element (Trim silence follows the song's end there); null elsewhere. */
+export const nativeElement = media instanceof NativeMediaElement ? media : null;
+
+/** Android: where Trim silence goes (the native player's audio chain); null elsewhere. */
+export const trimOutput: ((enabled: boolean) => Promise<unknown>) | null =
+  __EQUALIZER__ && nativeBridge ? (enabled) => nativeBridge.call("trim", { enabled }) : null;
 
 /** Android: where the equalizer's settings go (the native player's audio engine); null elsewhere. */
 export const fxOutput: FxOutput | null =

@@ -722,3 +722,17 @@ class HelperTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LoudnessTests(unittest.TestCase):
+    def test_the_played_formats_loudness(self):
+        from tunewell_source.youtube import loudness_of
+        song = {"streamingData": {"adaptiveFormats": [
+            {"itag": 137, "mimeType": "video/mp4", "loudnessDb": 9},
+            {"itag": 140, "mimeType": "audio/mp4", "loudnessDb": -1.5},
+            {"itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "loudnessDb": -1.4300003},
+        ]}}
+        self.assertEqual(loudness_of(song), -1.43)
+        self.assertEqual(loudness_of({"streamingData": {"adaptiveFormats": [{"itag": 140, "mimeType": "audio/mp4", "loudnessDb": 2}]}}), 2.0)
+        self.assertIsNone(loudness_of({"streamingData": {}}))
+        self.assertIsNone(loudness_of(None))

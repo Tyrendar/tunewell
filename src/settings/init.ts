@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "../lib/toasts";
 import { platform } from "../platform";
-import { fxOutput, player, soundOutput } from "../player/usePlayer";
+import { fxOutput, nativeElement, player, soundOutput, trimOutput } from "../player/usePlayer";
 import * as Q from "../queue/queue";
 import { connectPersistence, parseSaved, restorePlayback } from "../queue/persistence";
 import { connectPrefetch } from "../queue/prefetch";
@@ -58,6 +58,24 @@ function startReliability(): () => void {
       .then(({ connectMetadata }) => (stopMetadata = connectMetadata()))
       .catch((e) => console.warn("Couldn't start the music info lookups:", e));
   }
+  // Android: volume levelling between songs, and trimming their silence (Settings > Playback).
+  let stopAudioOptions = () => {};
+  if (__EQUALIZER__ && trimOutput && nativeElement) {
+    const trim = trimOutput;
+    const element = nativeElement;
+    void import("../audio/connectAudioOptions")
+      .then(({ connectAudioOptions }) => {
+        stopAudioOptions = connectAudioOptions({
+          current: () => player.getState().track,
+          subscribe: player.subscribe,
+          trim: (enabled) => {
+            element.trimSilentEnd = enabled;
+            void trim(enabled).catch((e) => console.warn("Couldn't set Trim silence:", e));
+          },
+        });
+      })
+      .catch((e) => console.warn("Couldn't start the audio options:", e));
+  }
   // Android: speed, pitch, reverb and vocal removal, as last set.
   if (__EQUALIZER__ && soundOutput) {
     const output = soundOutput;
@@ -96,6 +114,7 @@ function startReliability(): () => void {
   window.addEventListener("pagehide", persistence.flush);
   return () => {
     stopMetadata();
+    stopAudioOptions();
     stopLearning();
     stopRecovery();
     stopSponsorBlock();

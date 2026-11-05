@@ -359,6 +359,16 @@ class YouTubeMusicSource:
             "tracks": tracks,
         }
 
+    def loudness(self, source_id: str) -> dict[str, Any]:
+        """How loud a song is, as YouTube measures it for its own volume levelling: {loudnessDb}
+        (decibels above YouTube's reference level; null when not given)."""
+        if not isinstance(source_id, str) or not _VIDEO_ID.match(source_id.strip()):
+            raise InvalidRequest("not a video id")
+        song = _call(lambda: self.client.get_song(source_id.strip()))
+        db = loudness_of(song)
+        print(f"youtube: loudness of {source_id.strip()}: {db} dB", file=sys.stderr)
+        return {"loudnessDb": db}
+
     def get_track(self, source_id: str) -> dict[str, Any]:
         if not isinstance(source_id, str) or not _VIDEO_ID.match(source_id):
             raise InvalidRequest("not a valid YouTube video id")
@@ -437,6 +447,21 @@ def _preview_with_ytdlp(playlist_id: str, limit: int) -> list[dict[str, Any]]:
     except Exception as e:  # the preview then just shows no songs, as before
         print(f"youtube: reading playlist {playlist_id} with yt-dlp failed: {e!r}", file=sys.stderr)
         return []
+
+
+#: The audio format the app plays when YouTube has it (Opus, about 160 kbps).
+_PLAYED_ITAG = 251
+
+
+def loudness_of(song: Any) -> float | None:
+    """The loudness YouTube gives a song's audio formats: the played format's (they barely differ)."""
+    formats = (song.get("streamingData") or {}).get("adaptiveFormats") if isinstance(song, dict) else None
+    audio = [f for f in formats or [] if isinstance(f, dict) and str(f.get("mimeType", "")).startswith("audio/")
+             and isinstance(f.get("loudnessDb"), (int, float))]
+    if not audio:
+        return None
+    played = next((f for f in audio if f.get("itag") == _PLAYED_ITAG), audio[0])
+    return round(float(played["loudnessDb"]), 2)
 
 
 def _call(fn):

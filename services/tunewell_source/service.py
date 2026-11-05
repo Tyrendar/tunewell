@@ -50,6 +50,7 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "browse_podcast": browse.podcast,
         "browse_artists": browse.artists,
         "spotify_read": lambda link: spotify.read(link),
+        "song_loudness": source.loudness,
         "metadata_artist": metadata.artist,
         "metadata_track": metadata.track,
         "metadata_similar_tracks": metadata.similar_tracks,

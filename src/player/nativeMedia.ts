@@ -24,6 +24,18 @@ export interface NativeEvent {
   message?: string;
   /** For "action": a transport button pressed outside the app ("nexttrack", "previoustrack"). */
   action?: string;
+  /** How long the sound has been silent (with Trim silence on; 0 otherwise). */
+  silentMs?: number;
+}
+
+/** Trim silence: a song's end counts as reached after this much silence near its end. */
+export const SILENT_END_MS = 2000;
+
+/** Near the end: the last 30 seconds, or the last 15% of a long song. */
+export function silentEnd(positionSec: number, lengthSec: number, silentMs: number): boolean {
+  if (silentMs < SILENT_END_MS || !(lengthSec > 0)) return false;
+  const left = lengthSec - positionSec;
+  return left > 1.5 && left <= Math.max(30, lengthSec * 0.15);
 }
 
 export interface NativeBridge {
@@ -54,6 +66,8 @@ const BUFFERING = 2;
 const ENDED = 4;
 
 export class NativeMediaElement extends EventTarget implements MediaElement {
+  /** Trim silence (Settings > Playback): a song's silent end counts as its end. */
+  trimSilentEnd = false;
   private url = "";
   /** Which load the native events belong to. */
   private seq = 0;
@@ -189,6 +203,12 @@ export class NativeMediaElement extends EventTarget implements MediaElement {
     if (e.duration !== undefined && e.duration > 0 && e.duration / 1000 !== this.length) {
       this.length = e.duration / 1000;
       this.fire("durationchange");
+    }
+    // The rest of the song is silence: on to the next one.
+    if (this.trimSilentEnd && !this.ended && e.playing && silentEnd(this.position, this.length, e.silentMs ?? 0)) {
+      this.ended = true;
+      this.fire("ended");
+      return;
     }
     if (e.type === "state") {
       if (e.state === READY && !this.ready) {

@@ -54,6 +54,11 @@ class SoundArgs {
 }
 
 @InvokeArg
+class TrimArgs {
+  var enabled: Boolean = false
+}
+
+@InvokeArg
 class MetadataArgs {
   var title: String? = null
   var artist: String? = null
@@ -103,6 +108,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.parseArgs(LoadArgs::class.java)
     withPlayer(invoke) { player ->
       seq = args.seq
+      // From its start: its leading silence may be trimmed (Settings > Playback).
+      if (args.startMs == 0L) TrimSilence.songsFromStart++
       player.setMediaItem(MediaItem.Builder().setUri(Uri.parse(args.url)).setMediaMetadata(metadata).build(), args.startMs)
       player.prepare()
     }
@@ -143,6 +150,13 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       invoke.reject("Bad effects settings: ${e.message}")
     }
+  }
+
+  /** Trim silence at songs' start and end (Settings > Playback). */
+  @Command
+  fun trim(invoke: Invoke) {
+    TrimSilence.enabled = invoke.parseArgs(TrimArgs::class.java).enabled
+    invoke.resolve()
   }
 
   /** What the notification and lock screen show; applies to the current song too. */
@@ -202,6 +216,8 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
         .put("position", player.currentPosition)
         .put("duration", player.duration) // C.TIME_UNSET (negative) while unknown
         .put("buffered", player.bufferedPosition)
+        // How long it's been silent (Trim silence: the app moves on from a song's silent end).
+        .put("silentMs", if (TrimSilence.enabled) TrimSilence.silentMs else 0L)
     )
   }
 

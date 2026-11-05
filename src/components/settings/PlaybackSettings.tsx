@@ -6,6 +6,7 @@ import { saveSetting } from "./ApplicationSettings";
 import { SelectBox, SettingRow, Switch } from "./controls";
 
 /** Android only: left out of the Windows build. */
+const AudioOptionRows = __EQUALIZER__ ? lazy(() => import("./AudioOptionRows").then((m) => ({ default: m.AudioOptionRows }))) : null;
 const EqualizerRow = __EQUALIZER__ ? lazy(() => import("../eq/EqualizerRow").then((m) => ({ default: m.EqualizerRow }))) : null;
 
 const START_MODES = [
@@ -66,6 +67,11 @@ export function PlaybackSettings() {
           onChange={(v) => void saveSetting("skipSponsors", v)}
         />
       </SettingRow>
+      {AudioOptionRows && platform.isAndroid && (
+        <Suspense fallback={null}>
+          <AudioOptionRows />
+        </Suspense>
+      )}
       {EqualizerRow && platform.isAndroid && (
         <Suspense fallback={null}>
           <EqualizerRow />

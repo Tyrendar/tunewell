@@ -471,8 +471,9 @@ pub trait MusicSource: Send + Sync {
     }
 
     /// Browsing without a search: `kind` "genres", "genre" (params: genre_id), "charts"
-    /// (country), "podcasts" (topic), "podcast" (show_id), "artists" (names) or "spotify" (link: a
-    /// Spotify playlist or album to import). Not available by default.
+    /// (country), "podcasts" (topic), "podcast" (show_id), "artists" (names), "spotify" (link: a
+    /// Spotify playlist or album to import) or "loudness" (source_id: how loud a song is).
+    /// Not available by default.
     fn browse(&self, _kind: &str, _params: serde_json::Value) -> Result<serde_json::Value, SourceError> {
         Err(SourceError::new(ErrorCode::Unavailable, "this music source can't be browsed"))
     }
