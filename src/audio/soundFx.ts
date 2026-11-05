@@ -100,12 +100,15 @@ export function createSoundFx(deps: SoundFxDeps) {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   let state = SOUND_OFF;
+  /** A speed for what's playing now (a show's own speed), over the saved one; never saved. */
+  let speedOverride: number | null = null;
   let saveTimer: unknown = null;
   const listeners = new Set<() => void>();
 
   const apply = () => {
     try {
-      void Promise.resolve(deps.apply(state)).catch((e) => console.warn("Couldn't apply the sound effects:", e));
+      const applied = speedOverride === null ? state : { ...state, speed: speedOverride };
+      void Promise.resolve(deps.apply(applied)).catch((e) => console.warn("Couldn't apply the sound effects:", e));
     } catch (e) {
       console.warn("Couldn't apply the sound effects:", e);
     }
@@ -141,6 +144,15 @@ export function createSoundFx(deps: SoundFxDeps) {
       listeners.forEach((l) => l());
     },
     set: update,
+    /** The speed for what's playing now, over the saved one (null: the saved one again). */
+    overrideSpeed(speed: number | null) {
+      if (speed === speedOverride) return;
+      speedOverride = speed;
+      apply();
+      listeners.forEach((l) => l());
+    },
+    /** The speed playing now (a show's own, or the saved one). */
+    speedNow: () => speedOverride ?? state.speed,
     usePreset: (preset: SoundPreset) => update(preset.settings),
     reset: () => update(SOUND_OFF),
     /** Writes any pending change now. */

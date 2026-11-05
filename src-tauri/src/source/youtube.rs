@@ -258,13 +258,17 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
             "spotify" => "spotify_read",
             // A song's loudness (volume levelling): one quick request, not behind music info's rate limits.
             "loudness" => "song_loudness",
+            "chapters" => "stream_chapters",
             _ => return Err(SourceError::new(ErrorCode::InvalidRequest, format!("unknown browse kind: {kind}"))),
         };
         let params = if params.is_object() { params } else { json!({}) };
         // Reading a Spotify playlist waits behind whatever the service is doing (at startup:
         // recommendations): the longer timeout, as it's something the person is waiting for.
-        let timeout = if kind == "spotify" { LINK_TIMEOUT } else { REQUEST_TIMEOUT };
-        call(&self.service, method, params, timeout)
+        // A podcast category looks up several shows: the longer timeout too.
+        let timeout = if kind == "spotify" || kind == "podcasts" { LINK_TIMEOUT } else { REQUEST_TIMEOUT };
+        // Chapters are kept by the service that fetched the song.
+        let service = if kind == "chapters" { &self.audio_service } else { &self.service };
+        call(service, method, params, timeout)
     }
 
     fn metadata(&self, kind: &str, params: Value) -> Result<Value, SourceError> {

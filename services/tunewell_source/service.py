@@ -62,5 +62,6 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "open_video": streams.open_video,
         "downloads": streams.downloads,
         "audio_quality": streams.audio_quality,
+        "stream_chapters": streams.chapters,
         "updates": updates.handle,
     }

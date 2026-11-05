@@ -161,3 +161,7 @@ export const WaveIcon = (p: IconProps) => (
 export const LyricsIcon = (p: IconProps) => (
   <Svg {...p}><path d="M4 6h11M4 10h11M4 14h7" /><path d="M17 18V8.5l4-1.5" /><circle cx="15" cy="18" r="2" /></Svg>
 );
+/** Shows (podcasts): a microphone. */
+export const PodcastIcon = (p: IconProps) => (
+  <Svg {...p}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" /></Svg>
+);

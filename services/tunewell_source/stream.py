@@ -316,6 +316,21 @@ class _Prefetch:
         return os.path.abspath(d) == os.path.abspath(dest_dir) and file_key(b) == file_key(basename)
 
 
+#: Songs whose chapters are kept (the app keeps its own copy of what it shows).
+CHAPTERS_KEPT = 50
+
+
+def chapters_of(info: Any) -> list[dict[str, Any]]:
+    """yt-dlp's chapters as [{startSec, title}], in order; none for fewer than two."""
+    raw = info.get("chapters") if isinstance(info, dict) else None
+    out = []
+    for c in raw or []:
+        if isinstance(c, dict) and isinstance(c.get("start_time"), (int, float)) and isinstance(c.get("title"), str) and c["title"].strip():
+            out.append({"startSec": round(float(c["start_time"]), 1), "title": c["title"].strip()})
+    out.sort(key=lambda c: c["startSec"])
+    return out if len(out) >= 2 else []
+
+
 class StreamService:
     """The protocol-facing side: open_stream(source_id, dest_dir, basename)."""
 
@@ -327,6 +342,21 @@ class StreamService:
         self._downloads = _DownloadQueue(self)
         #: The quality songs are played (and fetched ahead) in; offline downloads are always "high".
         self._quality = "high"
+        #: Chapters of the songs resolved lately (from yt-dlp), by source id, oldest first.
+        self._chapters: dict[str, list[dict[str, Any]]] = {}
+
+    def chapters(self, source_id: str) -> dict[str, Any]:
+        """A song's chapters as found when it was last fetched: {chapters: [{startSec, title}]},
+        or null when it hasn't been fetched since the app started."""
+        found = self._chapters.get(source_id) if isinstance(source_id, str) else None
+        return {"chapters": found}
+
+    def _keep_chapters(self, source_id: str, info: Any) -> None:
+        chapters = chapters_of(info)
+        self._chapters.pop(source_id, None)
+        self._chapters[source_id] = chapters
+        while len(self._chapters) > CHAPTERS_KEPT:
+            self._chapters.pop(next(iter(self._chapters)))
 
     def audio_quality(self, quality: str) -> dict[str, Any]:
         """Sets the quality songs are played in from now on: "high", "normal" or "low"."""
@@ -517,6 +547,7 @@ class StreamService:
         except BaseException:
             session.__exit__(*sys.exc_info())
             raise
+        self._keep_chapters(source_id, resolved.info)
         if os.path.dirname(resolved.final_path) != os.path.abspath(dest_dir):
             session.__exit__(None, None, None)
             raise SourceError("audio would be written outside the destination folder")

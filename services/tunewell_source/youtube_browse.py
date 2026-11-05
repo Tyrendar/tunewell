@@ -9,7 +9,7 @@ here, keeping only what the app can open.
 from __future__ import annotations
 
 import re
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any
 
 from .errors import InvalidRequest, SourceError
@@ -20,6 +20,8 @@ GENRE_PAGE = "FEmusic_moods_and_genres_category"
 PODCASTS_PAGE = "FEmusic_non_music_audio"
 #: Shows listed for a topic.
 PODCAST_LIMIT = 20
+#: Well-known shows are looked up for this long at most.
+NAMED_SHOWS_SECONDS = 12
 #: Episodes listed on a show's page.
 EPISODE_LIMIT = 100
 
@@ -133,10 +135,16 @@ class Browse:
         a show is), then others found for the topic."""
         if topic and topic.strip():
             wanted = [n for n in (names or []) if isinstance(n, str) and n.strip()][:PODCAST_LIMIT]
-            with ThreadPoolExecutor(max_workers=6) as pool:
-                named = pool.map(self._named_show, wanted)
+            pool = ThreadPoolExecutor(max_workers=6)
+            try:
+                lookups = [pool.submit(self._named_show, n) for n in wanted]
                 found = self._find_shows(topic.strip(), PODCAST_LIMIT)
-                listed = [s for s in named if s] + found
+                # On a slow connection, the shows that have answered by then (the rest are left out).
+                wait(lookups, timeout=NAMED_SHOWS_SECONDS)
+                named = [f.result() for f in lookups if f.done()]
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+            listed = [s for s in named if s] + found
             shows, seen = [], set()
             for s in listed:
                 if s["id"] not in seen:

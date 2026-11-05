@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { episodes, useEpisodes } from "../podcasts/episodes";
+import { platform } from "../platform";
 import { recentlyPlayed } from "../home/recentlyPlayed";
 import { followStore, useFollowing } from "../artists/followStore";
 import { channelApi } from "../artists/channelApi";
@@ -39,6 +41,7 @@ interface Listing {
  * most popular first, more loading as the list scrolls; playable, and Follow.
  */
 export function ChannelView({ channel }: ViewProps) {
+  useEpisodes(); // played marks follow along (Android)
   const player = usePlayerState();
   const [state, setState] = useState<{ status: "loading" | "ready" | "error"; page: ChannelPage | null; error: string | null }>({
     status: "loading", page: null, error: null,
@@ -218,6 +221,7 @@ export function ChannelView({ channel }: ViewProps) {
             onTogglePlay={() => void playerActions.togglePlay()}
             stale={false}
             extras={[{ header: "Published", render: (t) => published(t as ChannelUpload) }]}
+            badge={platform.isAndroid ? (t) => episodes.label(t) : undefined}
             menuActions={(t) => [
               { label: "Play now", onSelect: () => queue.playNow(t) },
               { label: "Play next", onSelect: () => queue.playNext(t) },

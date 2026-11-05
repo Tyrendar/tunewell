@@ -20,6 +20,7 @@ import {
   ChevronDownIcon,
   EqualizerIcon,
   FollowIcon,
+  PodcastIcon,
   Forward10Icon,
   LyricsIcon,
   MoreIcon,
@@ -42,6 +43,8 @@ import { dontSuggest } from "../player/dontSuggest";
 import { ShuffleModeSheet } from "../player/ShuffleModeSheet";
 import { MODE_INFO } from "../../queue/shuffle/settings";
 import { Slider } from "../ui/Slider";
+import { ChapterLine, SpeedButton } from "../podcasts/PlayerExtras";
+import { platform } from "../../platform";
 
 const byId = (id: ViewId) => [...PRIMARY_NAV, ...LIBRARY_NAV, ...FOOTER_NAV].find((n) => n.id === id)!;
 /** Bottom tabs; everything else is under "More". */
@@ -49,6 +52,7 @@ const TABS: NavItem[] = [byId("home"), byId("search"), byId("library"), byId("pl
 const MORE: NavItem[] = [
   // Favorites isn't here: it's the first card on Playlists.
   byId("new"),
+  ...(__EQUALIZER__ ? [{ id: "shows", label: "Shows", icon: PodcastIcon } as const] : []),
   byId("history"),
   ...(__EQUALIZER__ ? [{ id: "taste", label: "Your taste", icon: FollowIcon } as const] : []),
   ...(__EQUALIZER__ ? [{ id: "equalizer", label: "Equalizer", icon: EqualizerIcon } as const] : []),
@@ -351,12 +355,14 @@ function NowPlaying({ onClose, onOpenQueue }: { onClose: () => void; onOpenQueue
               <ArtistLinks track={s.track} onOpen={onClose} />
             </p>
           )}
+          {s.track && platform.isAndroid && <ChapterLine track={s.track} positionSec={shown} onSeek={(sec) => void playerActions.seek(sec)} />}
           {suggested && (
             <p className="mt-1.5">
               <span className="rounded-full bg-raised px-2.5 py-0.5 text-xs font-medium text-brass">Suggested for you</span>
             </p>
           )}
         </div>
+        {s.track && platform.isAndroid && <SpeedButton track={s.track} durationSec={s.durationSec} />}
         {s.track && <FavoriteButton track={s.track} size={24} className="-mt-1 shrink-0" />}
         {s.track && (
           <button

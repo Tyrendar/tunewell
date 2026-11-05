@@ -681,3 +681,18 @@ class RealYtDlpStreamTests(unittest.TestCase):
         part = os.path.join(d, f"youtube-{VIDEO_ID}.webm.part")
         self.assertTrue(os.path.isfile(part), "partial file kept so a replay can resume")
         self.assertLess(os.path.getsize(part), len(self.payload))
+
+
+class ChapterTests(unittest.TestCase):
+    def test_yt_dlps_chapters_in_order_and_only_two_or_more(self):
+        from tunewell_source.stream import chapters_of
+        info = {"chapters": [{"start_time": 39, "end_time": 90, "title": "Part two "}, {"start_time": 0, "title": "Intro"}, {"start_time": 5, "title": ""}]}
+        self.assertEqual(chapters_of(info), [{"startSec": 0.0, "title": "Intro"}, {"startSec": 39.0, "title": "Part two"}])
+        self.assertEqual(chapters_of({"chapters": [{"start_time": 0, "title": "Only"}]}), [])
+        self.assertEqual(chapters_of({}), [])
+
+    def test_kept_from_the_last_fetch_of_a_song(self):
+        svc = StreamService(FakeFetcher(b"x"))
+        self.assertEqual(svc.chapters(VIDEO_ID), {"chapters": None})
+        svc._keep_chapters(VIDEO_ID, {"chapters": [{"start_time": 0, "title": "A"}, {"start_time": 60, "title": "B"}]})
+        self.assertEqual([c["title"] for c in svc.chapters(VIDEO_ID)["chapters"]], ["A", "B"])

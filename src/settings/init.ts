@@ -81,6 +81,13 @@ function startReliability(): () => void {
       })
       .catch((e) => console.warn("Couldn't start the audio options:", e));
   }
+  // Android: podcasts: where episodes got to, each show's speed, chapters, new episodes of your shows.
+  let stopPodcasts = () => {};
+  if (platform.isAndroid) {
+    void import("../podcasts/connect")
+      .then(({ connectPodcasts }) => (stopPodcasts = connectPodcasts(player, (message) => toast.show(message))))
+      .catch((e) => console.warn("Couldn't start podcasts:", e));
+  }
   // Android: speed, pitch, reverb and vocal removal, as last set.
   if (__EQUALIZER__ && soundOutput) {
     const output = soundOutput;
@@ -121,6 +128,7 @@ function startReliability(): () => void {
   return () => {
     stopMetadata();
     stopAudioOptions();
+    stopPodcasts();
     stopLearning();
     stopRecovery();
     stopSponsorBlock();

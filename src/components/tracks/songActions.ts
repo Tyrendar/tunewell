@@ -1,4 +1,5 @@
 import { artistRefsOf } from "../../artists/artistStore";
+import { episodes, isEpisode } from "../../podcasts/episodes";
 import { offline } from "../../cache/offline";
 import { favoritesStore } from "../../favorites/useFavorites";
 import { errorMessage } from "../../lib/errors";
@@ -26,6 +27,12 @@ export function songActions(
     { label: "Add to playlist…", onSelect: () => addToPlaylist.open(track) },
     ...artistRefsOf(track).map((ref) => ({ label: `Go to ${ref.name}`, onSelect: () => options.navigate("artist", ref) })),
     { label: "Song info", onSelect: () => songInfo.open(track) },
+    // Android: an episode (anything long) can be marked played, or not.
+    ...(platform.isAndroid && isEpisode(track)
+      ? [episodes.get(track)?.done
+          ? { label: "Mark as unplayed", onSelect: () => episodes.mark(track, false) }
+          : { label: "Mark as played", onSelect: () => episodes.mark(track, true) }]
+      : []),
     ...(options.downloaded
       ? [{
           label: platform.hasOfflineDownloads ? "Remove download" : "Remove from cache",

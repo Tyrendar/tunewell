@@ -19,6 +19,9 @@ import { queue } from "../queue/useQueue";
 import { toSourceError } from "../sources/tauriSource";
 import type { ArtistRef, PlaylistPreview, SourceTrack } from "../sources/types";
 import { buttonRow } from "../components/ui/buttonRow";
+import { platform } from "../platform";
+import { episodes, useEpisodes } from "../podcasts/episodes";
+import { shows, useShows } from "../podcasts/shows";
 
 interface Loaded {
   title: string;
@@ -34,8 +37,31 @@ interface Loaded {
 }
 
 /** A public playlist or an album on the music source: browse and play it without importing. */
+/** Android: where an episode got to ("Played", "12 min left"). */
+const episodeLabel = (t: SourceTrack) => episodes.label(t);
+
+/** Android: a podcast show can be saved to Shows, which lists its new episodes. */
+function SaveShowButton({ id, data }: { id: string; data: Loaded }) {
+  const saved = useShows().shows.some((s) => s.id === id);
+  return (
+    <button
+      type="button"
+      aria-pressed={saved}
+      onClick={() =>
+        saved
+          ? void shows.remove(id)
+          : void shows.save({ id, title: data.title, author: data.owner, artworkUrl: data.artworkUrl, description: data.description, trackCount: null, tracks: data.tracks, truncated: false })
+      }
+      className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium ${saved ? "border border-brass text-text" : "bg-raised hover:bg-line"}`}
+    >
+      {saved ? "Saved to Shows" : "Save show"}
+    </button>
+  );
+}
+
 export function CollectionView({ collection, onNavigate }: ViewProps) {
   const player = usePlayerState();
+  useEpisodes(); // played marks follow along
   const [state, setState] = useState<{ status: "loading" | "ready" | "error"; data: Loaded | null; error: string | null }>({
     status: "loading", data: null, error: null,
   });
@@ -186,6 +212,7 @@ export function CollectionView({ collection, onNavigate }: ViewProps) {
             >
               <PlusIcon size={16} /> Save to my playlists
             </button>
+            {platform.isAndroid && isPodcastId(collection.id) && data && <SaveShowButton id={collection.id} data={data} />}
           </div>
         </div>
       </header>
@@ -204,6 +231,7 @@ export function CollectionView({ collection, onNavigate }: ViewProps) {
             playing={player.status === "playing"}
             onTogglePlay={() => void playerActions.togglePlay()}
             stale={false}
+            badge={platform.isAndroid ? (t) => episodeLabel(t) : undefined}
             menuActions={(t) => [
               { label: "Play now", onSelect: () => queue.playNow(t) },
               { label: "Play next", onSelect: () => queue.playNext(t) },

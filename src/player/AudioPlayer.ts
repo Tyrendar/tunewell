@@ -98,7 +98,10 @@ export class AudioPlayer implements Player {
     };
   };
 
-  load = (track: SourceTrack, autoplay = true): Promise<void> => this.loadTrack(track, autoplay, false);
+  /** Where a song starts when loaded (Android: episodes carry on where you left off); none: the beginning. */
+  startAt: ((track: SourceTrack) => number) | null = null;
+
+  load = (track: SourceTrack, autoplay = true): Promise<void> => this.loadTrack(track, autoplay, false, this.startAt?.(track) ?? 0);
 
   /**
    * Shows a song at a position without loading it (e.g. restored after a restart):

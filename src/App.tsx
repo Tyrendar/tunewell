@@ -59,6 +59,7 @@ const VIEWS: Partial<Record<ViewId, ComponentType<ViewProps>>> = {
   settings: SettingsView,
   // Android only: loaded when first opened, and left out of the Windows build.
   // Android only (built with the equalizer): the Search tab's genres, charts and podcasts.
+  ...(__EQUALIZER__ && { shows: lazy(() => import("./views/ShowsView").then((m) => ({ default: m.ShowsView }))) }),
   ...(__EQUALIZER__ && { maker: lazy(() => import("./views/MakerView").then((m) => ({ default: m.MakerView }))) }),
   ...(__EQUALIZER__ && { mix: lazy(() => import("./views/MixView").then((m) => ({ default: m.MixView }))) }),
   ...(__EQUALIZER__ && { taste: lazy(() => import("./views/TasteView").then((m) => ({ default: m.TasteView }))) }),
