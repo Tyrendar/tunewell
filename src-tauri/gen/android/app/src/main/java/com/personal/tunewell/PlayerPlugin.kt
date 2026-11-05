@@ -22,6 +22,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -58,6 +59,22 @@ class FxArgs {
 class SoundArgs {
   /** JSON: src/audio/soundFx.ts SoundFxState. */
   lateinit var config: String
+}
+
+@InvokeArg
+class NextArgs {
+  lateinit var url: String
+  lateinit var token: String
+  var fadeMs: Long = 0
+  var title: String? = null
+  var artist: String? = null
+  var album: String? = null
+  var artworkUrl: String? = null
+}
+
+@InvokeArg
+class AdoptArgs {
+  var seq: Int = 0
 }
 
 @InvokeArg
@@ -220,6 +237,38 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
       invoke.resolve()
     } catch (e: Exception) {
       invoke.reject("Bad effects settings: ${e.message}")
+    }
+  }
+
+  /** The next song, ahead of time (gapless, or crossfading into it with `fadeMs`). */
+  @Command
+  fun next(invoke: Invoke) {
+    val args = invoke.parseArgs(NextArgs::class.java)
+    val extras = android.os.Bundle().apply {
+      putString("url", args.url)
+      putString("token", args.token)
+      putLong("fadeMs", args.fadeMs)
+      putString("title", args.title)
+      putString("artist", args.artist)
+      putString("album", args.album)
+      putString("artworkUrl", args.artworkUrl)
+    }
+    withPlayer(invoke) { it.sendCustomCommand(SessionCommand(PlaybackService.CMD_NEXT, android.os.Bundle.EMPTY), extras) }
+  }
+
+  /** The next song isn't coming after all (the queue changed). */
+  @Command
+  fun cancelNext(invoke: Invoke) = withPlayer(invoke) {
+    it.sendCustomCommand(SessionCommand(PlaybackService.CMD_CANCEL_NEXT, android.os.Bundle.EMPTY), android.os.Bundle.EMPTY)
+  }
+
+  /** The app took over the song the player moved on to: its events now carry this load's `seq`. */
+  @Command
+  fun adopt(invoke: Invoke) {
+    val args = invoke.parseArgs(AdoptArgs::class.java)
+    withPlayer(invoke) { player ->
+      seq = args.seq
+      emitState(player, "state")
     }
   }
 

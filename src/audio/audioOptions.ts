@@ -22,12 +22,19 @@ export interface AudioOptions {
   /** Start playing when headphones (wired, USB) or a Bluetooth device (car, speaker, earbuds) connect. */
   resumeOnWired: boolean;
   resumeOnBluetooth: boolean;
+  /** Songs follow each other without a gap (live albums, DJ mixes). */
+  gapless: boolean;
+  /** Seconds the end of a song and the start of the next overlap (0: none). Never inside an album. */
+  crossfadeSec: number;
 }
 
 export const AUDIO_OPTIONS_DEFAULTS: AudioOptions = {
   normalizeLoudness: true, trimSilence: false, qualityWifi: "high", qualityMobile: "high", dataSaver: false,
-  resumeOnWired: false, resumeOnBluetooth: false,
+  resumeOnWired: false, resumeOnBluetooth: false, gapless: true, crossfadeSec: 0,
 };
+
+/** Crossfade lengths offered (seconds). */
+export const CROSSFADE_CHOICES = [0, 2, 4, 6, 8, 10, 12];
 
 /** The quality to play in on this network. */
 export function qualityFor(o: AudioOptions, metered: boolean): AudioQuality {
@@ -50,6 +57,8 @@ function parse(value: unknown): AudioOptions {
     dataSaver: typeof v.dataSaver === "boolean" ? v.dataSaver : AUDIO_OPTIONS_DEFAULTS.dataSaver,
     resumeOnWired: typeof v.resumeOnWired === "boolean" ? v.resumeOnWired : false,
     resumeOnBluetooth: typeof v.resumeOnBluetooth === "boolean" ? v.resumeOnBluetooth : false,
+    gapless: typeof v.gapless === "boolean" ? v.gapless : true,
+    crossfadeSec: CROSSFADE_CHOICES.includes(v.crossfadeSec as number) ? v.crossfadeSec! : 0,
   };
 }
 

@@ -55,4 +55,9 @@ export interface MediaElement extends EventTarget {
   pause(): void;
   load(): void;
   removeAttribute(name: string): void;
+  /**
+   * Android (gapless, crossfade): the native player already moved on to this song (`key`:
+   * source:id). Takes it over instead of loading it again; false when it hasn't.
+   */
+  takeOver?(key: string): boolean;
 }

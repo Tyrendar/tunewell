@@ -155,22 +155,28 @@ export class AudioPlayer implements Player {
       playId: id,
     });
 
-    let url: string;
-    try {
-      const resolved = await this.resolver.resolve(track);
-      url = resolved.url;
-      this.canRepair = resolved.cached && !repaired && this.resolver.invalidate !== undefined;
-    } catch (e) {
+    // Android (gapless, crossfade): the player may already be playing it.
+    const adopted = startAtSec === 0 && !repaired && this.media.takeOver?.(`${track.source}:${track.sourceId}`) === true;
+    if (adopted) {
+      this.mediaActive = true;
+    } else {
+      let url: string;
+      try {
+        const resolved = await this.resolver.resolve(track);
+        url = resolved.url;
+        this.canRepair = resolved.cached && !repaired && this.resolver.invalidate !== undefined;
+      } catch (e) {
+        if (id !== this.loadId) return;
+        const error = toPlayerError(e);
+        if (error.code === "superseded") return; // a newer load owns the player
+        this.fail(error);
+        return;
+      }
       if (id !== this.loadId) return;
-      const error = toPlayerError(e);
-      if (error.code === "superseded") return; // a newer load owns the player
-      this.fail(error);
-      return;
-    }
-    if (id !== this.loadId) return;
 
-    this.mediaActive = true;
-    this.media.src = url;
+      this.mediaActive = true;
+      this.media.src = url;
+    }
     const outcome = await this.waitUntilPlayable();
     if (id !== this.loadId) return;
     if (outcome === "timeout") {

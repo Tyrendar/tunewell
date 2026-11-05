@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { audioOptions, useAudioOptions, type AudioQuality } from "../../audio/audioOptions";
+import { audioOptions, CROSSFADE_CHOICES, useAudioOptions, type AudioQuality } from "../../audio/audioOptions";
 import { errorMessage } from "../../lib/errors";
 import { toast } from "../../lib/toasts";
 import { SelectBox, SettingRow, Switch } from "./controls";
@@ -51,6 +51,20 @@ export function AudioOptionRows() {
         detail="On mobile data: Low quality, and the next song isn't fetched ahead of time (it may take a moment to start). Songs already saved play from the phone as they are."
       >
         <Switch label="Data saver" checked={options.dataSaver} onChange={(v) => change({ dataSaver: v })} />
+      </SettingRow>
+      <SettingRow label="Gapless playback" detail="Songs follow each other without a pause, so live albums and DJ mixes play as one.">
+        <Switch label="Gapless playback" checked={options.gapless} onChange={(v) => change({ gapless: v })} />
+      </SettingRow>
+      <SettingRow
+        label="Crossfade"
+        detail="The end of a song fades into the start of the next. Never between songs of the same album (they stay gapless), and not for podcasts."
+      >
+        <SelectBox
+          label="Crossfade"
+          value={options.crossfadeSec}
+          options={CROSSFADE_CHOICES.map((s) => [s, s === 0 ? "Off" : `${s} s`] as const)}
+          onChange={(v) => change({ crossfadeSec: v })}
+        />
       </SettingRow>
       <SettingRow label="Play when headphones connect" detail="Wired or USB headphones: what was playing carries on.">
         <Switch label="Play when headphones connect" checked={options.resumeOnWired} onChange={(v) => change({ resumeOnWired: v })} />

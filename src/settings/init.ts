@@ -3,6 +3,7 @@ import { toast } from "../lib/toasts";
 import { platform } from "../platform";
 import { deviceWatch, fxOutput, nativeElement, networkWatch, player, soundOutput, trimOutput } from "../player/usePlayer";
 import { networkPolicy } from "../audio/networkPolicy";
+import { tauriResolver } from "../player/tauriResolver";
 import * as Q from "../queue/queue";
 import { connectPersistence, parseSaved, restorePlayback } from "../queue/persistence";
 import { connectPrefetch } from "../queue/prefetch";
@@ -81,6 +82,17 @@ function startReliability(): () => void {
       })
       .catch((e) => console.warn("Couldn't start the audio options:", e));
   }
+  // Android: gapless playback and crossfade (the next song is told to the player near the end).
+  let stopTransitions = () => {};
+  if (__EQUALIZER__ && nativeElement) {
+    const element = nativeElement;
+    void Promise.all([import("../audio/transitions"), import("../audio/audioOptions")])
+      .then(([{ connectTransitions }, { audioOptions }]) => {
+        void audioOptions.load();
+        stopTransitions = connectTransitions({ player, queue, element, resolve: (track) => tauriResolver.resolve(track), options: audioOptions.getState });
+      })
+      .catch((e) => console.warn("Couldn't start gapless playback:", e));
+  }
   // Android: carry on playing when headphones or a Bluetooth device connect (if turned on).
   if (__EQUALIZER__ && deviceWatch) {
     const watch = deviceWatch;
@@ -139,6 +151,7 @@ function startReliability(): () => void {
     stopMetadata();
     stopAudioOptions();
     stopPodcasts();
+    stopTransitions();
     stopLearning();
     stopRecovery();
     stopSponsorBlock();

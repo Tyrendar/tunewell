@@ -12,7 +12,7 @@ import type { MediaElement } from "./types";
 
 /** One native event (PlayerPlugin.kt). Times are in milliseconds. */
 export interface NativeEvent {
-  type: "state" | "time" | "error" | "action" | "network" | "device";
+  type: "state" | "time" | "error" | "action" | "network" | "device" | "advanced";
   seq?: number;
   /** 1 idle, 2 buffering, 3 ready, 4 ended. */
   state?: number;
@@ -30,6 +30,8 @@ export interface NativeEvent {
   metered?: boolean;
   /** For "device": what connected ("wired" headphones, or "bluetooth": car, speaker, earbuds). */
   kind?: "wired" | "bluetooth";
+  /** For "advanced": which prepared next song the player moved on to. */
+  token?: string;
 }
 
 /** Trim silence: a song's end counts as reached after this much silence near its end. */
@@ -88,6 +90,9 @@ export class NativeMediaElement extends EventTarget implements MediaElement {
   /** After a seek, ignore older positions until the player reports the new one. */
   private seekingTo: number | null = null;
   private stopTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The next song, told to the player ahead of time (gapless, crossfade); `advanced` once it plays. */
+  private handover: { token: string; key: string; url: string; advanced: boolean } | null = null;
+  private handovers = 0;
 
   constructor(private readonly bridge: NativeBridge) {
     super();
@@ -144,11 +149,53 @@ export class NativeMediaElement extends EventTarget implements MediaElement {
   }
 
   async play() {
+    // Already playing (a song handed over to, which started before its load finished): say so
+    // again, as the load in between counted it as paused.
+    if (this.wasPlaying) {
+      this.fire("play");
+      this.fire("playing");
+    }
     await this.bridge.call("play");
   }
 
   pause() {
+    if (this.handover?.advanced) return; // the song being handed over to plays on
     void this.send("pause");
+  }
+
+  /** Tells the player the next song ahead of time: gapless (`fadeMs` 0) or crossfading into it. */
+  prepareNext(next: { key: string; url: string; fadeMs: number; title: string; artist: string | null; album: string | null; artworkUrl: string | null }) {
+    const token = `h${++this.handovers}`;
+    this.handover = { token, key: next.key, url: next.url, advanced: false };
+    void this.send("next", { url: next.url, token, fadeMs: next.fadeMs, title: next.title, artist: next.artist, album: next.album, artworkUrl: next.artworkUrl });
+  }
+
+  /** The next song told ahead of time isn't coming after all. */
+  cancelNext() {
+    if (!this.handover || this.handover.advanced) return;
+    this.handover = null;
+    void this.send("cancelNext");
+  }
+
+  /** The key of the next song told ahead of time (until it plays or is cancelled). */
+  get preparedNext() {
+    return this.handover && !this.handover.advanced ? this.handover.key : null;
+  }
+
+  takeOver(key: string): boolean {
+    const h = this.handover;
+    this.handover = null;
+    if (!h) return false;
+    if (!h.advanced) {
+      void this.send("cancelNext");
+      return false;
+    }
+    if (h.key !== key) return false; // it plays something else: the load that follows replaces it
+    clearTimeout(this.stopTimer);
+    this.reset();
+    this.url = h.url;
+    void this.send("adopt", { seq: this.seq });
+    return true;
   }
 
   /**
@@ -157,7 +204,7 @@ export class NativeMediaElement extends EventTarget implements MediaElement {
    * let a background app start one again, so the next song couldn't play with the screen off.
    */
   load() {
-    if (this.url) return;
+    if (this.url || this.handover?.advanced) return;
     clearTimeout(this.stopTimer);
     this.stopTimer = setTimeout(() => void this.send("stop"), UNLOAD_DELAY_MS);
   }
@@ -188,6 +235,18 @@ export class NativeMediaElement extends EventTarget implements MediaElement {
   }
 
   private handle(e: NativeEvent) {
+    if (e.type === "advanced") {
+      // The player moved on to the next song by itself: this one has ended (the queue moves
+      // on, and its load of that song takes it over).
+      if (!this.handover || e.token !== this.handover.token) return;
+      this.handover.advanced = true;
+      if (!this.ended) {
+        this.ended = true;
+        this.fire("ended");
+      }
+      return;
+    }
+    if (this.handover?.advanced) return; // the next song's events, until it's taken over
     if (e.type === "action" || e.seq !== this.seq || !this.url) return;
     if (e.type === "error") {
       this.failure = { code: 2 };
