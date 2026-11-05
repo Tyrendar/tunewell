@@ -6,6 +6,7 @@ import { connectAudioOptions } from "./connectAudioOptions";
 import { createAudioOptions } from "./audioOptions";
 import { createLoudness, gainFor } from "./loudness";
 import { silentEnd } from "../player/nativeMedia";
+import { networkPolicy } from "./networkPolicy";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
@@ -43,22 +44,27 @@ describe("loudness gain", () => {
 });
 
 describe("audio options applied to what plays", () => {
-  function setup(saved: unknown = null) {
+  function setup(saved: unknown = null, startMetered = false) {
     let current: SourceTrack | null = null;
     const listeners = new Set<() => void>();
     const gains: number[] = [];
     const trims: boolean[] = [];
+    const qualities: string[] = [];
+    let networkListener: (m: boolean) => void = () => {};
     const options = createAudioOptions({ loadSaved: async () => saved, save: async () => {} });
     const loud = createLoudness({ loadSaved: async () => ({}), save: async () => {}, lookup: async (t) => (t.sourceId === "loud" ? 4 : -2) });
     connectAudioOptions(
-      { current: () => current, subscribe: (l) => (listeners.add(l), () => listeners.delete(l)), trim: (on) => trims.push(on) },
+      {
+        current: () => current, subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)), trim: (on) => void trims.push(on),
+        quality: (q) => void qualities.push(q), metered: async () => startMetered, onMeteredChange: (l) => void (networkListener = l),
+      },
       { audioFx: { setLoudness: (db: number) => gains.push(db) } as never, audioOptions: options, loudness: loud },
     );
     const play = (t: SourceTrack | null) => {
       current = t;
       listeners.forEach((l) => l());
     };
-    return { play, gains, trims, options };
+    return { play, gains, trims, options, qualities, network: (m: boolean) => networkListener(m) };
   }
 
   it("each song gets its gain as it starts; off, none", async () => {
@@ -80,6 +86,24 @@ describe("audio options applied to what plays", () => {
     expect(trims.at(-1)).toBe(true);
     await options.change({ trimSilence: false });
     expect(trims.at(-1)).toBe(false);
+  });
+
+  it("audio quality per network: Wi-Fi's quality, mobile data's, and data saver's low on mobile data", async () => {
+    const { qualities, options, network } = setup({ qualityWifi: "high", qualityMobile: "normal", dataSaver: false });
+    await flush();
+    expect(qualities.at(-1)).toBe("high");
+    network(true);
+    expect(qualities.at(-1)).toBe("normal");
+    expect(networkPolicy.savingData()).toBe(false);
+    await options.change({ dataSaver: true });
+    expect(qualities.at(-1)).toBe("low");
+    expect(networkPolicy.savingData()).toBe(true); // no fetching ahead
+    network(false);
+    expect(qualities.at(-1)).toBe("high");
+    expect(networkPolicy.savingData()).toBe(false);
+    const sent = qualities.length;
+    network(false);
+    expect(qualities).toHaveLength(sent); // unchanged: not sent again
   });
 });
 

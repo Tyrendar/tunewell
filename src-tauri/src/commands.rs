@@ -83,6 +83,13 @@ pub async fn player_skip_segments(state: State<'_, SourceState>, source_id: Stri
     blocking(move || source.skip_segments(&source_id)).await
 }
 
+/// The quality songs are played in from now on (Android: per network, Settings > Playback).
+#[tauri::command]
+pub async fn player_audio_quality(state: State<'_, SourceState>, quality: String) -> Result<(), SourceError> {
+    let source = state.source.clone();
+    blocking(move || source.set_audio_quality(&quality)).await
+}
+
 /// Genres and moods, charts and podcasts on the music source (see `MusicSource::browse`).
 #[tauri::command]
 pub async fn source_browse(state: State<'_, SourceState>, kind: String, params: serde_json::Value) -> Result<serde_json::Value, SourceError> {

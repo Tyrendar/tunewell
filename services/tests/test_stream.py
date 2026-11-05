@@ -148,9 +148,11 @@ class FakeFetcher:
     def __init__(self, data, delay=0.02, fail=None):
         self.data, self.delay, self.fail = data, delay, fail
         self.downloads = []
+        self.formats = []  # the format asked for, per session
 
-    def session(self, dest_dir, basename, progress_hook=None):
+    def session(self, dest_dir, basename, progress_hook=None, fmt=None):
         fetcher = self
+        self.formats.append(fmt)
 
         class Session:
             def __enter__(self):
@@ -204,6 +206,17 @@ class ServiceTests(unittest.TestCase):
         stream = next(iter(svc._server._streams.values()))
         self.assertTrue(stream.complete.wait(3))  # the last bytes can be read just before the rename
         self.assertTrue(os.path.isfile(os.path.join(self.dir, f"youtube-{VIDEO_ID}.webm")), "kept for next time")
+
+    def test_songs_play_in_the_quality_set(self):
+        from tunewell_source.audio import QUALITY_FORMATS
+        svc = self.service()
+        get(svc.open_stream(VIDEO_ID, self.dir, "youtube-" + VIDEO_ID)["url"])
+        self.assertEqual(self.fetcher.formats, [QUALITY_FORMATS["high"]])
+        self.assertEqual(svc.audio_quality("low"), {"quality": "low"})
+        get(svc.open_stream("zB92UBjr9UE", self.dir, "youtube-zB92UBjr9UE")["url"])
+        self.assertEqual(self.fetcher.formats[-1], QUALITY_FORMATS["low"])
+        with self.assertRaises(InvalidRequest):
+            svc.audio_quality("ultra")
 
     def test_replay_uses_the_finished_file_without_downloading(self):
         svc = self.service()
@@ -478,6 +491,14 @@ class DownloadQueueTests(unittest.TestCase):
 
     def files(self):
         return sorted(n for n in os.listdir(self.dir) if n.endswith(".webm"))
+
+    def test_offline_downloads_are_in_the_best_quality_whatever_plays(self):
+        from tunewell_source.audio import QUALITY_FORMATS
+        svc = self.service()
+        svc.audio_quality("low")
+        svc.downloads("add", self.dir, self.items(self.A))
+        self.finished(svc)
+        self.assertEqual(self.fetcher.formats, [QUALITY_FORMATS["high"]])
 
     def test_downloads_every_song_once_skipping_ones_already_there(self):
         svc = self.service()

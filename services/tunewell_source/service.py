@@ -61,5 +61,6 @@ def make_handlers() -> dict[str, Callable[..., Any]]:
         "prefetch": streams.prefetch,
         "open_video": streams.open_video,
         "downloads": streams.downloads,
+        "audio_quality": streams.audio_quality,
         "updates": updates.handle,
     }

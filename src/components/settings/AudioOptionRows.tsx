@@ -1,13 +1,19 @@
 import { useEffect } from "react";
-import { audioOptions, useAudioOptions } from "../../audio/audioOptions";
+import { audioOptions, useAudioOptions, type AudioQuality } from "../../audio/audioOptions";
 import { errorMessage } from "../../lib/errors";
 import { toast } from "../../lib/toasts";
-import { SettingRow, Switch } from "./controls";
+import { SelectBox, SettingRow, Switch } from "./controls";
+
+const QUALITIES = [
+  ["high", "High"],
+  ["normal", "Normal"],
+  ["low", "Low"],
+] as const satisfies readonly (readonly [AudioQuality, string])[];
 
 const change = (patch: Parameters<typeof audioOptions.change>[0]) =>
   void audioOptions.change(patch).catch((e) => toast.show(`Couldn't save the setting: ${errorMessage(e)}`, "error"));
 
-/** Settings > Playback (Android): volume levelling, and trimming songs' silence. */
+/** Settings > Playback (Android): volume levelling, trimming songs' silence, and audio quality per network. */
 export function AudioOptionRows() {
   const options = useAudioOptions();
   useEffect(() => void audioOptions.load(), []);
@@ -24,6 +30,27 @@ export function AudioOptionRows() {
         detail="Leaves out the silence at the start of songs, and moves on when the rest of a song is silent. Silence within a song is kept."
       >
         <Switch label="Trim silence" checked={options.trimSilence} onChange={(v) => change({ trimSilence: v })} />
+      </SettingRow>
+      <SettingRow
+        label="Audio quality on Wi-Fi"
+        detail="High is about 160 kbps (around 4 MB a song), Normal about 70 kbps (half), Low about 50 kbps. Downloaded playlists are always High."
+      >
+        <SelectBox label="Audio quality on Wi-Fi" value={options.qualityWifi} options={QUALITIES} onChange={(v) => change({ qualityWifi: v })} />
+      </SettingRow>
+      <SettingRow label="Audio quality on mobile data" detail="Also on any network Android counts as metered, like a phone's hotspot.">
+        <SelectBox
+          label="Audio quality on mobile data"
+          value={options.dataSaver ? "low" : options.qualityMobile}
+          options={QUALITIES}
+          disabled={options.dataSaver}
+          onChange={(v) => change({ qualityMobile: v })}
+        />
+      </SettingRow>
+      <SettingRow
+        label="Data saver"
+        detail="On mobile data: Low quality, and the next song isn't fetched ahead of time (it may take a moment to start). Songs already saved play from the phone as they are."
+      >
+        <Switch label="Data saver" checked={options.dataSaver} onChange={(v) => change({ dataSaver: v })} />
       </SettingRow>
     </>
   );

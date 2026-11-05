@@ -2,6 +2,10 @@ package com.personal.tunewell
 
 import android.app.Activity
 import android.content.ComponentName
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -88,6 +92,37 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     val future = MediaController.Builder(activity, token).buildAsync()
     future.addListener({ future.get().addListener(listener) }, ContextCompat.getMainExecutor(activity))
     controller = future
+    watchNetwork()
+  }
+
+  /** Mobile data (or any metered network) or not: audio quality follows it (Settings > Playback). */
+  private fun metered(): Boolean {
+    val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    return cm.isActiveNetworkMetered
+  }
+
+  private var lastMetered: Boolean? = null
+
+  private fun reportNetwork() {
+    val now = metered()
+    if (now == lastMetered) return
+    lastMetered = now
+    PlayerEvents.emit(JSObject().put("type", "network").put("metered", now))
+  }
+
+  private fun watchNetwork() {
+    val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) = reportNetwork()
+      override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = reportNetwork()
+      override fun onLost(network: Network) = reportNetwork()
+    })
+  }
+
+  /** Whether the network is metered now (the app asks at startup; changes come as "network" events). */
+  @Command
+  fun network(invoke: Invoke) {
+    invoke.resolve(JSObject().put("metered", metered()))
   }
 
   /** Runs on the main thread once the controller is connected (controllers are single-threaded). */

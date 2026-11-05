@@ -237,6 +237,12 @@ impl<S: Service> MusicSource for YouTubeSource<S> {
         call(&self.audio_service, "updates", json!({ "action": action }), REQUEST_TIMEOUT)
     }
 
+    fn set_audio_quality(&self, quality: &str) -> Result<(), SourceError> {
+        // On the audio service: that's where songs are fetched.
+        let _: Value = call(&self.audio_service, "audio_quality", json!({ "quality": quality }), REQUEST_TIMEOUT)?;
+        Ok(())
+    }
+
     fn skip_segments(&self, source_id: &str) -> Result<Vec<SkipSegment>, SourceError> {
         self.call("sponsor_segments", json!({ "source_id": source_id.trim() }))
     }

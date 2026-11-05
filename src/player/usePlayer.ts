@@ -22,6 +22,17 @@ export const player = new AudioPlayer(media, tauriResolver);
 /** Android: the native player's element (Trim silence follows the song's end there); null elsewhere. */
 export const nativeElement = media instanceof NativeMediaElement ? media : null;
 
+/** Android: whether the network is metered (mobile data), and its changes; null elsewhere. */
+export const networkWatch = nativeBridge
+  ? {
+      metered: () => nativeBridge.call("network").then((r) => !!(r as { metered?: boolean } | null)?.metered),
+      onChange: (listener: (metered: boolean) => void) =>
+        nativeBridge.onEvent((e) => {
+          if (e.type === "network") listener(!!e.metered);
+        }),
+    }
+  : null;
+
 /** Android: where Trim silence goes (the native player's audio chain); null elsewhere. */
 export const trimOutput: ((enabled: boolean) => Promise<unknown>) | null =
   __EQUALIZER__ && nativeBridge ? (enabled) => nativeBridge.call("trim", { enabled }) : null;

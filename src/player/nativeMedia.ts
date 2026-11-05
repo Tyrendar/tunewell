@@ -12,7 +12,7 @@ import type { MediaElement } from "./types";
 
 /** One native event (PlayerPlugin.kt). Times are in milliseconds. */
 export interface NativeEvent {
-  type: "state" | "time" | "error" | "action";
+  type: "state" | "time" | "error" | "action" | "network";
   seq?: number;
   /** 1 idle, 2 buffering, 3 ready, 4 ended. */
   state?: number;
@@ -26,6 +26,8 @@ export interface NativeEvent {
   action?: string;
   /** How long the sound has been silent (with Trim silence on; 0 otherwise). */
   silentMs?: number;
+  /** For "network": the network now in use is metered (mobile data). */
+  metered?: boolean;
 }
 
 /** Trim silence: a song's end counts as reached after this much silence near its end. */

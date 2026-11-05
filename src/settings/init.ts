@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "../lib/toasts";
 import { platform } from "../platform";
-import { fxOutput, nativeElement, player, soundOutput, trimOutput } from "../player/usePlayer";
+import { fxOutput, nativeElement, networkWatch, player, soundOutput, trimOutput } from "../player/usePlayer";
+import { networkPolicy } from "../audio/networkPolicy";
 import * as Q from "../queue/queue";
 import { connectPersistence, parseSaved, restorePlayback } from "../queue/persistence";
 import { connectPrefetch } from "../queue/prefetch";
@@ -60,9 +61,10 @@ function startReliability(): () => void {
   }
   // Android: volume levelling between songs, and trimming their silence (Settings > Playback).
   let stopAudioOptions = () => {};
-  if (__EQUALIZER__ && trimOutput && nativeElement) {
+  if (__EQUALIZER__ && trimOutput && nativeElement && networkWatch) {
     const trim = trimOutput;
     const element = nativeElement;
+    const net = networkWatch;
     void import("../audio/connectAudioOptions")
       .then(({ connectAudioOptions }) => {
         stopAudioOptions = connectAudioOptions({
@@ -72,6 +74,9 @@ function startReliability(): () => void {
             element.trimSilentEnd = enabled;
             void trim(enabled).catch((e) => console.warn("Couldn't set Trim silence:", e));
           },
+          quality: (quality) => void invoke("player_audio_quality", { quality }).catch((e) => console.warn("Couldn't set the audio quality:", e)),
+          metered: net.metered,
+          onMeteredChange: net.onChange,
         });
       })
       .catch((e) => console.warn("Couldn't start the audio options:", e));
@@ -99,6 +104,7 @@ function startReliability(): () => void {
   const stopSponsorBlock = sponsorBlock.start();
   // Fetch the next song ahead of time so it starts without a pause.
   const stopPrefetch = connectPrefetch(player, queue, (track) => {
+    if (networkPolicy.savingData()) return; // data saver, on mobile data
     void invoke("player_prefetch", { track }).catch((e) => console.warn("Prefetch failed:", e));
   });
   // Save at once when the window is hidden or closing (position otherwise saved every few seconds).

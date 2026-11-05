@@ -34,6 +34,14 @@ _LEGACY_STEM = re.compile(r"^[a-z]+-[A-Za-z0-9_-]{1,64}$")
 # Opus (best quality per byte), then AAC; both play in the app's web view.
 FORMAT = "bestaudio[acodec^=opus]/bestaudio[ext=m4a]/bestaudio"
 
+# Audio quality for playing (Android: chosen per network, Settings > Playback): high is the
+# best (Opus, about 130-160 kbps), normal about 70 kbps, low about 50 kbps (half the data).
+QUALITY_FORMATS = {
+    "high": FORMAT,
+    "normal": "bestaudio[acodec^=opus][abr<=?100]/bestaudio[ext=m4a][abr<=?100]/worstaudio",
+    "low": "worstaudio[acodec^=opus]/worstaudio[ext=m4a]/worstaudio",
+}
+
 # The YouTube client asked first: visionos gives direct streams without a JavaScript
 # challenge. yt-dlp's own defaults (since 2026.10) start with a TV client whose challenge
 # takes a phone's QuickJS 15 seconds or more per song; they are the fallback.

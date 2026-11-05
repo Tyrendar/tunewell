@@ -465,6 +465,12 @@ pub trait MusicSource: Send + Sync {
         Ok(serde_json::json!({ "supported": false }))
     }
 
+    /// The quality songs are played (and fetched ahead) in from now on: "high", "normal" or
+    /// "low" (Android: per network). Sources with one quality ignore it.
+    fn set_audio_quality(&self, _quality: &str) -> Result<(), SourceError> {
+        Ok(())
+    }
+
     /// Parts of the track to skip (sponsor reads and the like). None by default.
     fn skip_segments(&self, _source_id: &str) -> Result<Vec<SkipSegment>, SourceError> {
         Ok(Vec::new())

@@ -20,7 +20,7 @@ from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from .audio import AudioFetcher, file_key, find_complete, mime_type, validate
+from .audio import QUALITY_FORMATS, AudioFetcher, file_key, find_complete, mime_type, validate
 from .errors import InvalidRequest, SourceError
 from .video import RemoteVideo, read_range, resolve_video
 
@@ -325,6 +325,17 @@ class StreamService:
         self._lock = threading.Lock()
         self._prefetch: _Prefetch | None = None
         self._downloads = _DownloadQueue(self)
+        #: The quality songs are played (and fetched ahead) in; offline downloads are always "high".
+        self._quality = "high"
+
+    def audio_quality(self, quality: str) -> dict[str, Any]:
+        """Sets the quality songs are played in from now on: "high", "normal" or "low"."""
+        if quality not in QUALITY_FORMATS:
+            raise InvalidRequest("quality must be high, normal or low")
+        if quality != self._quality:
+            print(f"stream: songs play in {quality} quality from now on", file=sys.stderr)
+        self._quality = quality
+        return {"quality": quality}
 
     def downloads(self, action: str, dest_dir: str = "", items: list | None = None) -> dict[str, Any]:
         """Songs to keep for offline listening (e.g. a whole playlist), downloaded one at a
@@ -468,9 +479,11 @@ class StreamService:
         basename: str,
         on_ready: Any = None,
         limit_seconds: float | None = None,
+        quality: str | None = None,
     ) -> tuple[Stream, str, int | None]:
         """Resolves the song and downloads it in the background; returns its stream and URL.
-        `limit_seconds`: stop after about that much of the song until it's played."""
+        `limit_seconds`: stop after about that much of the song until it's played.
+        `quality`: the format's quality (default: the one set for playing)."""
         holder: dict[str, Stream] = {}
 
         def check_cancel(progress: dict) -> None:
@@ -491,7 +504,8 @@ class StreamService:
                         raise DownloadCancelled()
                 stream.paused.clear()
 
-        session = self._fetcher.session(dest_dir, basename, progress_hook=check_cancel)
+        fmt = QUALITY_FORMATS[quality or self._quality]
+        session = self._fetcher.session(dest_dir, basename, progress_hook=check_cancel, fmt=fmt)
         ydl = session.__enter__()
         if limit_seconds is not None and isinstance(getattr(ydl, "params", None), dict):
             # yt-dlp reads ever larger blocks (up to megabytes, a whole song on a fast line)
@@ -634,7 +648,8 @@ class _DownloadQueue:
         if find_complete(dest_dir, basename):
             return "done"  # played (and so downloaded) in the meantime
         try:
-            stream, _, _ = self._service._start_download(server, source_id, dest_dir, basename)
+            # Kept for offline listening: the best quality, whatever playing uses.
+            stream, _, _ = self._service._start_download(server, source_id, dest_dir, basename, quality="high")
         except Exception as e:
             print(f"downloads: {basename}: {e}", file=sys.stderr)
             return "failed"
