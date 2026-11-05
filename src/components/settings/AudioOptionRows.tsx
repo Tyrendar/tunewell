@@ -52,6 +52,15 @@ export function AudioOptionRows() {
       >
         <Switch label="Data saver" checked={options.dataSaver} onChange={(v) => change({ dataSaver: v })} />
       </SettingRow>
+      <SettingRow label="Play when headphones connect" detail="Wired or USB headphones: what was playing carries on.">
+        <Switch label="Play when headphones connect" checked={options.resumeOnWired} onChange={(v) => change({ resumeOnWired: v })} />
+      </SettingRow>
+      <SettingRow
+        label="Play when Bluetooth connects"
+        detail="A car, a speaker or Bluetooth earbuds: what was playing carries on. Works while Tunewell is open or playing in the background."
+      >
+        <Switch label="Play when Bluetooth connects" checked={options.resumeOnBluetooth} onChange={(v) => change({ resumeOnBluetooth: v })} />
+      </SettingRow>
     </>
   );
 }

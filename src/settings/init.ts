@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "../lib/toasts";
 import { platform } from "../platform";
-import { fxOutput, nativeElement, networkWatch, player, soundOutput, trimOutput } from "../player/usePlayer";
+import { deviceWatch, fxOutput, nativeElement, networkWatch, player, soundOutput, trimOutput } from "../player/usePlayer";
 import { networkPolicy } from "../audio/networkPolicy";
 import * as Q from "../queue/queue";
 import { connectPersistence, parseSaved, restorePlayback } from "../queue/persistence";
@@ -80,6 +80,16 @@ function startReliability(): () => void {
         });
       })
       .catch((e) => console.warn("Couldn't start the audio options:", e));
+  }
+  // Android: carry on playing when headphones or a Bluetooth device connect (if turned on).
+  if (__EQUALIZER__ && deviceWatch) {
+    const watch = deviceWatch;
+    void Promise.all([import("../audio/autoResume"), import("../audio/audioOptions")])
+      .then(([{ connectAutoResume }, { audioOptions }]) => {
+        void audioOptions.load();
+        connectAutoResume(watch, audioOptions.getState, player);
+      })
+      .catch((e) => console.warn("Couldn't start auto-resume:", e));
   }
   // Android: podcasts: where episodes got to, each show's speed, chapters, new episodes of your shows.
   let stopPodcasts = () => {};

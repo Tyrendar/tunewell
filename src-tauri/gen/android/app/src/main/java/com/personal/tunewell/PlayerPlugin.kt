@@ -3,6 +3,9 @@ package com.personal.tunewell
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -93,6 +96,39 @@ class PlayerPlugin(private val activity: Activity) : Plugin(activity) {
     future.addListener({ future.get().addListener(listener) }, ContextCompat.getMainExecutor(activity))
     controller = future
     watchNetwork()
+    watchDevices()
+  }
+
+  /**
+   * Headphones or a Bluetooth device (car, speaker, earbuds) connected: told to the app, which
+   * may start playing (Settings > Playback). No permission needed: only output devices' kinds.
+   */
+  private fun watchDevices() {
+    val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    audio.registerAudioDeviceCallback(object : AudioDeviceCallback() {
+      /** The first call lists what's already connected: not a connection. */
+      private var initial = true
+      private var lastAt = 0L
+
+      override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+        if (initial) {
+          initial = false
+          return
+        }
+        val kind = added.filter { it.isSink }.firstNotNullOfOrNull { kindOf(it.type) } ?: return
+        // One device often appears as several (Bluetooth media and call audio): once.
+        val now = System.currentTimeMillis()
+        if (now - lastAt < 3000) return
+        lastAt = now
+        PlayerEvents.emit(JSObject().put("type", "device").put("kind", kind))
+      }
+    }, main)
+  }
+
+  private fun kindOf(type: Int): String? = when (type) {
+    AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> "wired"
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "bluetooth"
+    else -> null
   }
 
   /** Mobile data (or any metered network) or not: audio quality follows it (Settings > Playback). */

@@ -117,3 +117,28 @@ describe("a song's silent end", () => {
     expect(silentEnd(500, 600, 3000)).toBe(false);
   });
 });
+
+
+describe("auto-resume", () => {
+  it("carries on when a device connects, if turned on for its kind; not when playing or empty", async () => {
+    const { connectAutoResume } = await import("./autoResume");
+    let listener: (k: "wired" | "bluetooth") => void = () => {};
+    let state = { track: {} as unknown, status: "ready" };
+    const play = vi.fn(async () => {});
+    let opts = { resumeOnWired: false, resumeOnBluetooth: true } as never;
+    connectAutoResume((l) => void (listener = l), () => opts, { getState: () => state, play }, (fn) => fn());
+    listener("wired");
+    expect(play).not.toHaveBeenCalled();
+    listener("bluetooth");
+    expect(play).toHaveBeenCalledTimes(1);
+    state = { track: {}, status: "playing" };
+    listener("bluetooth");
+    state = { track: null, status: "idle" };
+    listener("bluetooth");
+    expect(play).toHaveBeenCalledTimes(1);
+    opts = { resumeOnWired: true, resumeOnBluetooth: false } as never;
+    state = { track: {}, status: "ready" };
+    listener("wired");
+    expect(play).toHaveBeenCalledTimes(2);
+  });
+});

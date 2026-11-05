@@ -19,10 +19,14 @@ export interface AudioOptions {
   qualityMobile: AudioQuality;
   /** On mobile data: low quality, and the next song isn't fetched ahead of time. */
   dataSaver: boolean;
+  /** Start playing when headphones (wired, USB) or a Bluetooth device (car, speaker, earbuds) connect. */
+  resumeOnWired: boolean;
+  resumeOnBluetooth: boolean;
 }
 
 export const AUDIO_OPTIONS_DEFAULTS: AudioOptions = {
   normalizeLoudness: true, trimSilence: false, qualityWifi: "high", qualityMobile: "high", dataSaver: false,
+  resumeOnWired: false, resumeOnBluetooth: false,
 };
 
 /** The quality to play in on this network. */
@@ -44,6 +48,8 @@ function parse(value: unknown): AudioOptions {
     qualityWifi: QUALITIES.includes(v.qualityWifi as AudioQuality) ? v.qualityWifi! : AUDIO_OPTIONS_DEFAULTS.qualityWifi,
     qualityMobile: QUALITIES.includes(v.qualityMobile as AudioQuality) ? v.qualityMobile! : AUDIO_OPTIONS_DEFAULTS.qualityMobile,
     dataSaver: typeof v.dataSaver === "boolean" ? v.dataSaver : AUDIO_OPTIONS_DEFAULTS.dataSaver,
+    resumeOnWired: typeof v.resumeOnWired === "boolean" ? v.resumeOnWired : false,
+    resumeOnBluetooth: typeof v.resumeOnBluetooth === "boolean" ? v.resumeOnBluetooth : false,
   };
 }
 

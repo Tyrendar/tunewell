@@ -33,6 +33,14 @@ export const networkWatch = nativeBridge
     }
   : null;
 
+/** Android: headphones or a Bluetooth device connected (wired, or bluetooth); null elsewhere. */
+export const deviceWatch = nativeBridge
+  ? (listener: (kind: "wired" | "bluetooth") => void) =>
+      nativeBridge.onEvent((e) => {
+        if (e.type === "device" && e.kind) listener(e.kind);
+      })
+  : null;
+
 /** Android: where Trim silence goes (the native player's audio chain); null elsewhere. */
 export const trimOutput: ((enabled: boolean) => Promise<unknown>) | null =
   __EQUALIZER__ && nativeBridge ? (enabled) => nativeBridge.call("trim", { enabled }) : null;
